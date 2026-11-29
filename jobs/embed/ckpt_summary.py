@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Resumo de checkpoints de treino: tempo, perda, trajetória no dev e resultado final.
 
-Só biblioteca padrão: roda na sessão de login. Lê checkpoints/<ID>/summary.json e train_log.jsonl.
+Só biblioteca padrão: roda na sessão de login. Lê checkpoints/<ID>/summary.json e train_log.jsonl
+e, nos merges, o merge_report.json (nDCG@10 de cada versão da grade em cada tarefa do dev).
 Uso (na raiz do clone):
   python3 jobs/embed/ckpt_summary.py "C1-sweep-*"
   python3 jobs/embed/ckpt_summary.py C1 C2
+  python3 jobs/embed/ckpt_summary.py M-L M-L2
 """
 
 import json
@@ -34,8 +36,20 @@ for d in dirs:
         r = json.loads(mr.read_text())
         print(f"merge: escolhido {r['selected']} | melhor individual {r['best_individual']} | "
               f"merge >= melhor individual no dev: {r['merge_beats_best_individual_on_dev']}")
+        # Uma coluna por tarefa do dev: a média esconde perdas numa tarefa só (ex.: o retrieval_long).
+        tasks = sorted({t for m in r["dev"].values() for t in m.get("tasks", {})})
+        first = next(iter(r["dev"].values())).get("tasks", {})
+        print("tarefas do dev: " + ", ".join(
+            f"{t} (n={first[t].get('n')}, pool={first[t].get('pool')})" for t in tasks if t in first))
+        w = max(len(v) for v in r["dev"])
+        cw = [max(len(t), 6) for t in tasks]
+        print(f"   {'versão':{w}s}  {'média':>6s}  " + "  ".join(f"{t:>{c}s}" for t, c in zip(tasks, cw)) + "  Borda")
         for vid, m in sorted(r["dev"].items(), key=lambda kv: -kv[1]["mean_ndcg@10"]):
-            print(f"   {vid:44s} dev {m['mean_ndcg@10']:.4f}  Borda {r['borda'].get(vid)}")
+            mt = m.get("tasks", {})
+            cells = "  ".join(f"{mt[t]['ndcg@10']:>{c}.4f}" if t in mt else f"{'—':>{c}s}" for t, c in zip(tasks, cw))
+            mark = ("  <- escolhido" if vid == r["selected"] else
+                    "  <- melhor individual" if vid == r["best_individual"] else "")
+            print(f"   {vid:{w}s}  {m['mean_ndcg@10']:.4f}  {cells}  {r['borda'].get(vid)}{mark}")
     s = d / "summary.json"
     if not s.exists():
         print("(sem summary.json: treino não terminou ou é um checkpoint sem treino)")
