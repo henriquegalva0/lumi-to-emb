@@ -30,7 +30,8 @@ from .stats import bootstrap_mean, load_scores, paired_bootstrap
 log = logging.getLogger("lumi_embed.report")
 
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
-               "C2-ib", "C2-direct", "C3-long", "B2a", "B2f", "M-C", "M-B", "M-L", "lumi-emb", "lumi-emb-long"]
+               "C2-ib", "C2-direct", "C3-long", "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb",
+               "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
 LONG_MAX = 8192                            # maior comprimento do currículo do estágio longo (train/_long.yaml)
@@ -545,7 +546,7 @@ def build_report(ecfg: dict) -> str:
                      js.get("steps", "—"), js.get("train_minutes", "—"), note])
     if rdev:
         md += ["## Dev set (seleção de checkpoints)\n", _table(hdev, rdev), ""]
-    for mname in ("M-C", "M-L"):
+    for mname in ("M-C", "M-L", "M-L2"):
         hg, rg = merge_grid(mname)
         if rg:
             _write_csv(tables / f"merge_grid_{mname}.csv", hg, rg)
@@ -614,7 +615,7 @@ def card_block(S, lists, measured, rows14b, seeds, rows15, rh, rdev, xmean) -> s
             rc.append(row)
     md += ["#### Checkpoints deste trabalho\n",
            _table(["Checkpoint", "MTEB-BR Mean22 [IC 95%]", "dev nDCG@10", "Observação"], rc), ""]
-    for mname in ("M-C", "M-L"):
+    for mname in ("M-C", "M-L", "M-L2"):
         hg, rg = merge_grid(mname)
         if rg:
             md += [f"#### Grade do merge {mname} (dev)\n", _table(hg, rg), ""]

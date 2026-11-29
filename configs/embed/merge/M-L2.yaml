@@ -1,0 +1,11 @@
+# Merge do modelo publicado (lumi-emb-long) com o C2-nohn (ablação A3), escolhido no dev curto + longo,
+# como o M-L. O lumi-emb-long vem primeiro: o spec (max_length 8192) e os arquivos do
+# Sentence-Transformers do resultado vêm do primeiro candidato.
+# Desvio da seção 4.5: o C2-nohn entrou como candidato depois de vermos o MTEB-BR das ablações (teve a
+# maior média entre os checkpoints treinados, 62,51). A escolha dentro da grade continua só pelo dev; se
+# o M-L2 for publicado, o MTEB-BR dele é uma estimativa otimista (DECISIONS.md).
+name: M-L2
+candidates: [lumi-emb-long, C2-nohn]
+slerp_pairs: [[lumi-emb-long, C2-nohn]]
+slerp_t: [0.25, 0.5, 0.75]
+dev: [sets/S2/dev.jsonl, sets/long/dev.jsonl]

@@ -58,6 +58,7 @@ A [Etapa 1](../stage1/README.md) mediu que o Lumi recupera de forma confiável a
 | **O trilho causal segue como o principal** (A5; H5 refutada) | O B2a empata com o C2 no MTEB-BR (−0,23, p = 0,39) e o B2f fica abaixo (−1,08, p = 0,005). Os dois pedem o MNTP antes, e o BiMamba deixa o treino mais lento. Com isso, o merge M-B perde prioridade |
 | **S1 e filtro PercPos mantidos** (A1 e A3; H2 e H4 não refutadas) | Sem o S1, o C2 perde 1,24 no MTEB-BR; com o top-k ingênuo no lugar do PercPos, perde 1,28 (p < 0,001 nos dois) |
 | **C2-nohn como candidato ao próximo merge** (proposta) | Sem negativos difíceis, o S2 empata com o C2 na média (0,55 a favor do C2-nohn, p = 0,058), com STS melhor e passos mais baratos (2 textos por exemplo em vez de 6) |
+| **Merge M-L2: lumi-emb-long com o C2-nohn**, mesma grade e mesmo dev (curto + longo) do M-L | Parte do modelo publicado, para não perder o contexto longo. Desvio da seção 4.5: o C2-nohn entrou no conjunto candidato depois de vermos o MTEB-BR das ablações. A escolha dentro da grade segue só pelo dev; se o M-L2 for publicado, o MTEB-BR dele é uma estimativa otimista |
 
 ## Dados
 
