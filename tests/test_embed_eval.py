@@ -89,6 +89,47 @@ def test_release_moved_to_individual_checkpoint_reads_its_results(tmp_path, monk
     assert mldr["lumi-emb-long"][2] == "75.68" and mldr["M-L"][2] == "73.94"
 
 
+def test_anint_gate_picks_the_stage_by_dev_and_applies_the_criterion(tmp_path, monkeypatch):
+    # Estágio AnInter: a etapa sai do dev (summary.json), e o critério fixado antes do treino compara com o
+    # C3-long no LongEmbed, no MLDR-pt em 8k e no MTEB-BR pareado.
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
+    (tmp_path / "docs" / "huggingface").mkdir(parents=True)
+    (tmp_path / "docs" / "huggingface" / "README.md").write_text("<!-- RESULTS:START -->\n<!-- RESULTS:END -->\n")
+    cache = tmp_path / "results" / "embed" / "mteb"
+    suites = tmp_path / "results/embed/suites"
+    suites.mkdir(parents=True)
+    (suites / "longembed.json").write_text(json.dumps(["LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"]))
+    for c, dev in (("C4-anint-a", 0.88), ("C4-anint-b", 0.90)):
+        (tmp_path / "checkpoints" / c).mkdir(parents=True)
+        (tmp_path / "checkpoints" / c / "summary.json").write_text(json.dumps({"dev": {"mean_ndcg@10": dev}}))
+
+    def results(b_shift):
+        for i, t in enumerate(rep.MTEB_BR_TASKS):
+            _write_result(cache, "lumi-embed/C3-long", t, 0.62 + 0.001 * i)
+            _write_result(cache, "lumi-embed/C4-anint-b", t, 0.62 + 0.001 * i + b_shift(i))
+        for m, le, ml in (("lumi-embed/C3-long", 0.57, 0.7568), ("lumi-embed/C4-anint-b", 0.65, 0.80)):
+            for t in ("LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"):
+                _write_result(cache, m, t, le)
+            _write_result(cache, f"{m}-{rep.LONG_TAG}", "MultiLongDocRetrieval", ml)
+
+    results(lambda i: 0.002 if i % 2 else -0.002)          # MTEB-BR igual na média: passa
+    md = rep.build_report({})
+    sec = md.split("## Estágio AnInter")[1].split("\n## ")[0]
+    assert "**C4-anint-b**" in sec and "C4-anint-a 0.8800" in sec and "**Aprovado:**" in sec
+    assert "| LongEmbed | 65.00 | 57.00 | maior | sim |" in sec and "| MLDR-pt, 8k tokens | 80.00 | 75.68 |" in sec
+    results(lambda i: -0.02)                                # perda clara no MTEB-BR: reprova
+    sec = rep.build_report({}).split("## Estágio AnInter")[1].split("\n## ")[0]
+    assert "**Reprovado:**" in sec and "**não**" in sec
+
+    rel = tmp_path / "checkpoints" / "lumi-emb-long"        # promovido sem merge
+    rel.mkdir(parents=True)
+    (rel / "choice.json").write_text(json.dumps({"source": "C4-anint-b", "merge": None, "rule": "critério X."}))
+    md = rep.build_report({})
+    assert "O **lumi-emb-long** é o checkpoint `C4-anint-b`, promovido pela regra: critério X." in md
+    assert rep.cache_model("lumi-emb-long") == "lumi-embed/C4-anint-b"
+
+
 def test_report_release_seeds_and_hypotheses(tmp_path, monkeypatch):
     monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
     monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)

@@ -580,6 +580,32 @@ def test_choose_release_recomputes_the_rule_from_the_report_scores(tmp_path):
     assert meta["origem"] == "C3-long" and meta["release"]["source"] == "C3-long"
 
 
+def test_choose_release_promotes_a_trained_checkpoint(tmp_path):
+    # Sem merge (estágio AnInter): a pasta da release aponta para o checkpoint e o choice.json grava a regra.
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[1]
+    (tmp_path / "jobs/embed").mkdir(parents=True)
+    shutil.copy(repo / "jobs/embed/choose_release.py", tmp_path / "jobs/embed/choose_release.py")
+    ck = tmp_path / "checkpoints" / "C4-anint-b"
+    (ck / "model").mkdir(parents=True)
+    (ck / "model" / "config.json").write_text("{}")
+    (ck / "model" / "meta.json").write_text("{}")
+    (ck / "summary.json").write_text(json.dumps({"dev": {"mean_ndcg@10": 0.9}, "best_step": 300}))
+    out = subprocess.run([sys.executable, str(tmp_path / "jobs/embed/choose_release.py"), "--checkpoint", "C4-anint-b",
+                          "lumi-emb-long"], capture_output=True, text=True, encoding="utf-8", check=True,
+                         env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+    assert out.startswith("lumi-emb-long = C4-anint-b (checkpoint promovido")
+    choice = json.loads((tmp_path / "checkpoints/lumi-emb-long/choice.json").read_text(encoding="utf-8"))
+    assert choice["source"] == "C4-anint-b" and choice["merge"] is None and "AnInter" in choice["rule"]
+    assert choice["best_step"] == 300 and choice["dev_mean_ndcg@10"] == {"source": 0.9}
+    meta = json.loads((tmp_path / "checkpoints/lumi-emb-long/model/meta.json").read_text(encoding="utf-8"))
+    assert meta["release"]["source"] == "C4-anint-b"
+
+
 def test_prune_merge_removes_only_discarded_variants(tmp_path):
     # jobs/embed/prune_merge.py: apaga as versões da grade (a escolhida só se o merge tem os mesmos pesos),
     # nunca candidatos, o merge ou releases; sem --apply, só mostra.

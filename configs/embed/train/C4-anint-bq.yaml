@@ -1,0 +1,6 @@
+# Reserva da etapa b, se faltar tempo antes do desligamento do cluster (1/12/2026): 11 positivos por
+# consulta (o original + 10 emendas, sorteadas a cada passo entre as 45) e 2 épocas, cerca de um terço do
+# custo da etapa b completa. Mesmos dados, mesma perda e mesma escolha do passo no dev.
+inherit: C4-anint-b.yaml
+data: {positives_per_example: 11}
+train: {epochs: 2}

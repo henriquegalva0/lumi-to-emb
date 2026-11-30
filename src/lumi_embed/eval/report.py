@@ -30,8 +30,8 @@ from .stats import bootstrap_mean, load_scores, paired_bootstrap
 log = logging.getLogger("lumi_embed.report")
 
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
-               "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb",
-               "lumi-emb-long"]
+               "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "C4-anint-bq", "B2a", "B2f", "M-C", "M-B",
+               "M-L", "M-L2", "lumi-emb", "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
 LONG_MAX = 8192                            # maior comprimento do currículo do estágio longo (train/_long.yaml)
@@ -227,6 +227,39 @@ def release_info(name: str = "lumi-emb") -> dict:
     return _json(ckpt_dir(name) / "choice.json")
 
 
+# Estágio AnInter (DECISIONS.md): a etapa sai só do dev; o critério para virar o lumi-emb-long foi fixado
+# antes do treino.
+ANINT = ["C4-anint-a", "C4-anint-b", "C4-anint-bq"]
+GATE_REF = "C3-long"
+
+
+def anint_choice() -> tuple[str | None, dict[str, float]]:
+    """Etapa do AnInter com a maior média no dev (o modelo exportado já é o do melhor passo); no empate, a
+    anterior. Devolve também as médias, para o relatório."""
+    devs = {c: (dev_info(c).get("dev") or {}).get("mean_ndcg@10") for c in ANINT}
+    devs = {c: v for c, v in devs.items() if v is not None}
+    return (max(devs, key=lambda c: (devs[c], -ANINT.index(c))) if devs else None), devs
+
+
+def release_gate(S: dict, lv: dict, xmean, cand: str, ref: str = GATE_REF) -> tuple[list[list], bool | None]:
+    """O candidato supera a referência no LongEmbed e no MLDR-pt em 8k, e não perde no MTEB-BR de forma
+    significativa (Δ pareado negativo com p < 0,05 reprova). None = falta resultado para decidir."""
+    le = (xmean(cand, "longembed"), xmean(ref, "longembed"))
+    ml = (lv.get(cand, (None, None))[1], lv.get(ref, (None, None))[1])
+    r = _paired(S.get(cand, {}), S.get(ref, {}))
+    checks = [None if None in le else le[0] > le[1], None if None in ml else ml[0] > ml[1],
+              None if not r.get("n") else not (r["delta"] < 0 and r["p"] < 0.05)]
+
+    def mark(ok):
+        return "—" if ok is None else ("sim" if ok else "**não**")
+
+    rows = [["LongEmbed", _pct(le[0]), _pct(le[1]), "maior", mark(checks[0])],
+            ["MLDR-pt, 8k tokens", _pct(ml[0]), _pct(ml[1]), "maior", mark(checks[1])],
+            ["MTEB-BR Mean22", _pct(_mean(S.get(cand, {}), MTEB_BR_TASKS)), _pct(_mean(S.get(ref, {}), MTEB_BR_TASKS)),
+             f"sem perda significativa (Δ {_delta(r)}, p = {_p(r)})", mark(checks[2])]]
+    return rows, (None if None in checks else all(checks))
+
+
 def release_label(relc: dict, code: bool = True) -> str:
     """Origem de uma release: `M-L` (versão escolhida da grade) quando é o merge; só `C3-long` quando é o
     melhor checkpoint individual."""
@@ -256,7 +289,7 @@ def main_ref(S: dict) -> str:
 def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
-    for c in ["lumi-emb", "C3-long", "C4-anint-a", "C4-anint-b", "M-L", "lumi-emb-long"] + list(baselines):
+    for c in ["lumi-emb", "C3-long", *ANINT, "M-L", "lumi-emb-long"] + list(baselines):
         long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
@@ -443,9 +476,12 @@ def build_report(ecfg: dict) -> str:
         # Cada release mostra a regra gravada no próprio choice.json (a do lumi-emb-long mudou depois do M-L).
         rule = f"pela regra: {rel_long['rule']}" if rel_long.get("rule") else "pela mesma regra."
         lost = rel_long.get("merge") and rel_long.get("source") != rel_long.get("merge")
-        md.append(f"O **lumi-emb-long** é o checkpoint {release_label(rel_long)}, escolhido no dev curto + longo {rule}"
-                  + (f" A melhor versão do merge {rel_long['merge']} ({rel_long.get('merge_selected_variant')}) "
-                     "não o superou." if lost else "") + "\n")
+        if "merge" in rel_long and not rel_long["merge"]:  # checkpoint treinado promovido, sem merge
+            md.append(f"O **lumi-emb-long** é o checkpoint {release_label(rel_long)}, promovido {rule}\n")
+        else:
+            md.append(f"O **lumi-emb-long** é o checkpoint {release_label(rel_long)}, escolhido no dev curto + longo "
+                      f"{rule}" + (f" A melhor versão do merge {rel_long['merge']} "
+                                   f"({rel_long.get('merge_selected_variant')}) não o superou." if lost else "") + "\n")
 
     # Tabela 12 — visão geral
     h12 = ["Modelo", "MTEB-BR Mean22 [IC 95%]"] + list(MTEB_PT_FAMILIES) + list(EXTRA_SUITES.values())
@@ -529,13 +565,27 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", "C4-anint-a", "C4-anint-b", "M-L",
-                                                 "lumi-emb-long")] \
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, "M-L", "lumi-emb-long")] \
         + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:
         _write_csv(tables / "longembed_by_length.csv", hl, rl)
         md += ["## LongEmbed por comprimento (tokens)\n", _table(hl, rl), ""]
+
+    # Estágio AnInter: etapa escolhida pelo dev e critério para virar o lumi-emb-long
+    cand, anint_devs = anint_choice()
+    if cand:
+        hg = ["Critério", cand, GATE_REF, "Exigência", "Passa"]
+        rg, verdict = release_gate(S, long_values(S, baselines), xmean, cand)
+        _write_csv(tables / "anint_gate.csv", hg, rg)
+        md += ["## Estágio AnInter: critério para virar o lumi-emb-long\n",
+               f"Etapa escolhida só pelo dev curto + dev de agulha: **{cand}** (média no dev: "
+               + ", ".join(f"{c} {v:.4f}" for c, v in anint_devs.items())
+               + "). O critério foi fixado antes do treino (DECISIONS.md).\n", _table(hg, rg), "",
+               {None: "Faltam resultados para decidir.",
+                True: f"**Aprovado:** o {cand} pode substituir o {GATE_REF} como lumi-emb-long.",
+                False: f"**Reprovado:** o lumi-emb-long continua o {GATE_REF}; o {cand} fica como ablação."}[verdict],
+               ""]
 
     # Sensibilidade à contaminação (auditoria posterior)
     hc, rc, flagged = contamination_rows(S, measured)
