@@ -16,9 +16,11 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import random
 import shutil
 import signal
+import socket
 import time
 from pathlib import Path
 
@@ -196,6 +198,60 @@ class TrainState:
         return json.loads((self.dir / "state.json").read_text())
 
 
+class TrainLock:
+    """Um treino por checkpoint de cada vez. Um job que chega com o checkpoint já em treino noutro job pede
+    a vez (arquivo `handoff`) e espera: o job em curso salva o estado no fim do passo e sai, e o novo continua
+    dali. Serve para levar um treino de uma classe de GPU para outra (ex.: da menor para a B200) sem dois
+    jobs gravando o mesmo estado, log e best_adapter.pt. O lock recebe um batimento a cada passo; sem
+    batimento há STALE segundos (job morto ou cancelado), ele é ignorado."""
+
+    STALE = 30 * 60  # maior que uma avaliação no dev na classe menor de GPU (~15 min)
+
+    def __init__(self, out: Path, poll: float = 20.0, wait_max: float = 60 * 60):
+        self.file, self.handoff = out / "train.lock", out / "handoff"
+        self.me = f"{socket.gethostname()}:{os.getpid()}:{time.time():.3f}"
+        self.poll, self.wait_max = poll, wait_max
+
+    def holder(self) -> dict | None:
+        try:
+            h = json.loads(self.file.read_text())
+        except (OSError, ValueError):
+            return None
+        return h if time.time() - float(h.get("t", 0)) < self.STALE else None
+
+    def acquire(self) -> None:
+        h = self.holder()
+        if h and h.get("who") != self.me:
+            log.warning("Outro job treina este checkpoint (%s): pedindo a vez e esperando ele salvar o estado.",
+                        h.get("who"))
+            self.handoff.write_text(self.me)
+            t0 = time.time()
+            while (h := self.holder()) and h.get("who") != self.me:
+                if time.time() - t0 > self.wait_max:
+                    raise EmbedError(f"O job {h.get('who')} não liberou o treino em {self.wait_max / 60:.0f} min.")
+                time.sleep(self.poll)
+            log.info("Vez recebida: o outro job salvou o estado e saiu.")
+        if self.handoff.exists() and self.handoff.read_text() == self.me:
+            self.handoff.unlink()
+        self.beat()
+
+    def beat(self) -> None:
+        self.file.write_text(json.dumps({"who": self.me, "t": time.time()}))
+
+    def handoff_requested(self) -> bool:
+        try:
+            return self.handoff.read_text() != self.me
+        except OSError:
+            return False
+
+    def release(self) -> None:
+        try:
+            if json.loads(self.file.read_text()).get("who") == self.me:
+                self.file.unlink()
+        except (OSError, ValueError):
+            pass
+
+
 # --------------------------------------------------------------------------- laço
 
 
@@ -220,6 +276,20 @@ def lr_lambda(warmup: int, total: int):
 
 
 def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval_fn=None) -> Path:
+    out = ckpt_dir(ckpt_id)
+    out.mkdir(parents=True, exist_ok=True)
+    if (out / "model" / "meta.json").exists():
+        log.info("%s já está treinado em %s (apague a pasta para refazer).", ckpt_id, out / "model")
+        return out / "model"
+    lock = TrainLock(out)
+    lock.acquire()
+    try:
+        return _train(cfg, ckpt_id, lock, max_minutes=max_minutes, dev_eval_fn=dev_eval_fn)
+    finally:
+        lock.release()
+
+
+def _train(cfg: dict, ckpt_id: str, lock: TrainLock, *, max_minutes: float | None = None, dev_eval_fn=None) -> Path:
     tcfg = cfg["train"]
     seed = int(cfg.get("seed", 1234))
     seed_everything(seed)
@@ -347,6 +417,11 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
             model.train()
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
+        lock.beat()
+        if lock.handoff_requested():  # outro job (ex.: na B200) pediu a vez: salva e sai
+            state.save(model, optim, sched, {"step": step, "epoch": epoch, "cursor": cursor})
+            log.warning("Outro job pediu a vez: estado salvo no passo %d; este job termina aqui.", step)
+            return out
         elapsed_min = (time.time() - t_start) / 60
         out_of_time = max_minutes is not None and elapsed_min >= max_minutes
         if time.time() - last_save > save_every or out_of_time:

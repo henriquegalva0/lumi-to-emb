@@ -254,6 +254,59 @@ def test_multipos_training_keeps_the_best_dev_step(tiny_dir, tmp_path, monkeypat
     assert not torch.allclose(eb, el, atol=1e-5) and not torch.allclose(eb, e0, atol=1e-5)
 
 
+def test_train_lock_hands_over_between_jobs(tmp_path):
+    # Dois jobs no mesmo checkpoint: o que chega depois pede a vez e espera; o que treina vê o pedido, sai e
+    # libera. Um lock sem batimento há mais de STALE segundos (job morto) é ignorado.
+    import threading
+    import time
+
+    from lumi_embed.train.contrastive import TrainLock
+
+    old = TrainLock(tmp_path, poll=0.02)
+    old.acquire()
+    assert old.holder()["who"] == old.me and not old.handoff_requested()
+    new = TrainLock(tmp_path, poll=0.02, wait_max=10)
+    t = threading.Thread(target=new.acquire)
+    t.start()
+    for _ in range(200):  # o job antigo, a cada passo: batimento e checagem do pedido
+        old.beat()
+        if old.handoff_requested():
+            break
+        time.sleep(0.01)
+    assert old.handoff_requested() and t.is_alive()   # o novo espera enquanto o antigo não libera
+    old.release()
+    t.join(5)
+    assert not t.is_alive() and new.holder()["who"] == new.me and not (tmp_path / "handoff").exists()
+    new.release()
+    assert new.holder() is None
+
+    dead = TrainLock(tmp_path)
+    (tmp_path / "train.lock").write_text(json.dumps({"who": "morto", "t": time.time() - TrainLock.STALE - 1}))
+    dead.acquire()                                    # não espera um job morto
+    assert dead.holder()["who"] == dead.me
+
+
+def test_train_saves_state_and_stops_when_another_job_asks(tiny_dir, tmp_path, monkeypatch):
+    # O treino em curso, ao ver o pedido de vez, salva o estado e sai sem exportar; o novo job retoma dali.
+    from lumi_embed.train import contrastive as ct
+
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    _write_set(tmp_path / "data/embed/sets/t/train.jsonl", 32)
+    cfg = {"seed": 1, "init": str(tiny_dir), "model": {"use_hub_kernels": False},
+           "embedding": {"max_length": 32}, "data": {"train": "sets/t/train.jsonl", "negatives_per_example": 1},
+           "loss": {"mode": "hn"}, "train": {"method": "lora", "lr": 1e-3, "batch_size": 8, "micro_batch": 8,
+                                             "epochs": 1, "warmup_steps": 1, "lora": TINY_LORA,
+                                             "gradient_checkpointing": False}}
+    monkeypatch.setattr(ct.TrainLock, "handoff_requested", lambda self: True)
+    out = ct.train(cfg, "T-handoff")
+    assert json.loads((out / "train_state" / "state.json").read_text())["step"] == 1
+    assert not (out / "model").exists() and not (out / "train.lock").exists()   # saiu e liberou o lock
+    monkeypatch.setattr(ct.TrainLock, "handoff_requested", lambda self: False)
+    final = ct.train(cfg, "T-handoff")
+    assert json.loads((final / "meta.json").read_text())["steps"] == 4
+    assert len((out / "train_log.jsonl").read_text().splitlines()) == 4
+
+
 def test_train_resumes_from_saved_state(tiny_dir, tmp_path, monkeypatch):
     from lumi_embed.train.contrastive import train
 
