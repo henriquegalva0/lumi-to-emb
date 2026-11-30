@@ -3,7 +3,8 @@
 1. Conjunto candidato fixado na config (antes de olhar qualquer teste).
 2. Grade: média linear (pesos iguais); SLERP em pares com t ∈ {0,25; 0,5; 0,75};
    interpolação da média com a âncora, λ ∈ {0,25; 0,5; 0,75}.
-3. Escolha pelo dev (nDCG@10 médio por tarefa; desempate por votos Borda).
+3. Escolha pelo dev (nDCG@10 médio por tarefa; desempate por votos Borda). A mesma ordem decide se o
+   merge escolhido fica ou perde para o melhor candidato individual (merge_wins).
 4. O escolhido vai para checkpoints/<nome>/model por hard links (sem gastar disco; só o meta.json é
    copiado, porque é reescrito); todos os merges ficam salvos com a receita. As versões descartadas podem
    ser apagadas depois com jobs/embed/prune_merge.py (as notas no dev ficam no merge_report.json).
@@ -22,6 +23,17 @@ from ..utils import EmbedError, ckpt_dir, data_dir, ensure_free_space, run_metad
 from . import merge as mg
 
 log = logging.getLogger("lumi_embed.merge")
+
+
+def merge_wins(scored: dict, votes: dict, merge: str, individual: str) -> bool:
+    """O merge fica se a nota média no dev supera a do melhor individual; no empate, decide o Borda, como
+    na escolha dentro de cada grupo (empate também no Borda: fica o merge). Antes, o empate na média ia
+    sempre para o merge: no M-L, o merge empatou com o C3-long (0,9756) com menos votos (7,5 contra 8,5)
+    e virou o lumi-emb-long. jobs/embed/choose_release.py aplica a mesma regra (só biblioteca padrão)."""
+    def key(v: str) -> tuple:
+        return scored[v]["mean_ndcg@10"], votes.get(v, 0)
+
+    return key(merge) >= key(individual)
 
 
 def _model(ckpt: str):
@@ -102,7 +114,7 @@ def run_merge_grid(cfg: dict) -> dict:
     meta.update(run_metadata(cfg, selected=best, selected_by="dev mean nDCG@10 (desempate Borda)"))
     (out / "meta.json").write_text(json.dumps(meta, indent=2, ensure_ascii=False, default=str))
     report = {"name": name, "selected": best, "best_individual": best_individual,
-              "merge_beats_best_individual_on_dev": scored[best]["mean_ndcg@10"] >= scored[best_individual]["mean_ndcg@10"],
+              "merge_beats_best_individual_on_dev": merge_wins(scored, votes, best, best_individual),
               "dev": scored, "borda": votes}
     write_json(ckpt_dir(name) / "merge_report.json", report)
     write_json(ckpt_dir(name) / "summary.json", {"dev": scored[best], "selected": best})

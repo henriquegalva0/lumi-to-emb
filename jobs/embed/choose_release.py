@@ -2,9 +2,12 @@
 """Cria checkpoints/lumi-emb a partir do relatório do merge, pela regra fixada antes dos testes.
 
 Regra (seção 4.5 do plano; docs/embed/PIPELINE.md): o modelo publicado é o melhor no dev entre os
-merges e os checkpoints finais. Se o merge escolhido empata ou supera o melhor checkpoint individual
-no dev, o lumi-emb é o merge; senão, é o melhor individual. Os benchmarks NÃO entram na escolha
-(escolher pelo MTEB-BR seria selecionar no próprio teste que reportamos).
+merges e os checkpoints finais. Se o merge escolhido supera o melhor checkpoint individual na nota
+média do dev, o lumi-emb é o merge; no empate, decide o Borda, como dentro de cada grupo (empate também
+no Borda: o merge); senão, é o melhor individual. Os benchmarks NÃO entram na escolha (escolher pelo
+MTEB-BR seria selecionar no próprio teste que reportamos). A regra é recalculada a partir das notas do
+merge_report.json (a mesma de lumi_embed.merge.run.merge_wins): os relatórios antigos gravaram a regra
+anterior, em que o empate na média ia sempre para o merge.
 
 Monta checkpoints/lumi-emb/model a partir de <origem>/model e grava checkpoints/lumi-emb/choice.json com
 a proveniência. Os arquivos de pesos (>= 64 MB) entram como hard links: instantâneo e sem ocupar disco
@@ -30,7 +33,14 @@ rep_file = ck / merge / "merge_report.json"
 if not rep_file.exists():
     sys.exit(f"Sem {rep_file}: o merge {merge} ainda não terminou.")
 r = json.loads(rep_file.read_text())
-src = merge if r["merge_beats_best_individual_on_dev"] else r["best_individual"]
+dev, votes = r["dev"], r.get("borda", {})
+
+
+def key(v: str) -> tuple:
+    return dev[v]["mean_ndcg@10"], votes.get(v, 0)
+
+
+src = merge if key(r["selected"]) >= key(r["best_individual"]) else r["best_individual"]
 src_model = ck / src / "model"
 if not (src_model / "config.json").exists():
     sys.exit(f"Checkpoint de origem incompleto: {src_model}")
@@ -49,17 +59,18 @@ def link_or_copy(s: str, d: str) -> str:
     return shutil.copy2(s, d)
 
 
-dev = r["dev"]
 choice = {
     "name": name,
     "source": src,
     "merge": merge,
     "merge_selected_variant": r["selected"],
     "best_individual": r["best_individual"],
-    "rule": "merge se dev(merge) >= dev(melhor individual); senão o melhor individual (dev mean nDCG@10, "
-            "desempate Borda). Benchmarks não entram na escolha.",
+    "rule": "o merge, se a nota média no dev (nDCG@10) supera a do melhor individual; no empate, decide o "
+            "Borda (empate também no Borda: o merge); senão, o melhor individual. Benchmarks não entram na "
+            "escolha.",
     "dev_mean_ndcg@10": {"merge": dev[r["selected"]]["mean_ndcg@10"],
                          "best_individual": dev[r["best_individual"]]["mean_ndcg@10"]},
+    "dev_borda": {"merge": votes.get(r["selected"]), "best_individual": votes.get(r["best_individual"])},
     "merge_report": str(rep_file.relative_to(root)),
 }
 tmp = ck / f"{name}.tmp"

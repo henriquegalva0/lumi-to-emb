@@ -214,11 +214,39 @@ def collect(extra_models: list[str] | None = None, languages: tuple[str, ...] | 
                 S[src] = S[rel]
             elif S[src] and not S[rel]:
                 S[rel] = S[src]
+            elif S[src] and S[rel]:  # mesmos pesos: notas diferentes = notas de uma origem anterior
+                gap = max((abs(S[src][t] - S[rel][t]) for t in set(S[src]) & set(S[rel])), default=0.0)
+                if gap > 0.005:
+                    log.warning("%s e a origem %s têm notas diferentes no cache (até %.4f numa tarefa): as do "
+                                "%s devem ser de uma origem anterior; mova a pasta dele no cache para a dessa "
+                                "origem (cache_model).", rel, src, gap, rel)
     return S
 
 
 def release_info(name: str = "lumi-emb") -> dict:
     return _json(ckpt_dir(name) / "choice.json")
+
+
+def release_label(relc: dict, code: bool = True) -> str:
+    """Origem de uma release: `M-L` (versão escolhida da grade) quando é o merge; só `C3-long` quando é o
+    melhor checkpoint individual."""
+    q = "`" if code else ""
+    src, var = relc.get("source"), relc.get("merge_selected_variant")
+    return f"{q}{src}{q} ({var})" if var and src == relc.get("merge", src) else f"{q}{src}{q}"
+
+
+def cache_model(c: str) -> str:
+    """Nome de c no cache do mteb. Uma release sem resultados com o próprio nome usa os da origem (mesmos
+    pesos). Ao trocar a origem de uma release, as notas antigas vão para a pasta da origem anterior (ex.:
+    lumi-embed__lumi-emb-long → lumi-embed__M-L), e a release passa a ler as da nova origem."""
+    if c in BASELINE_NAMES:
+        return c
+    name = model_name(c)
+    if c in RELEASES and not (results_dir("mteb") / "results" / name.replace("/", "__")).exists():
+        src = release_info(c).get("source")
+        if src:
+            return model_name(src)
+    return name
 
 
 def main_ref(S: dict) -> str:
@@ -229,8 +257,7 @@ def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
     for c in ["lumi-emb", "C3-long", "M-L", "lumi-emb-long"] + list(baselines):
-        name = c if c in BASELINE_NAMES else model_name(c)
-        long = load_scores(results_dir("mteb"), f"{name}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
+        long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
     return out
@@ -409,12 +436,16 @@ def build_report(ecfg: dict) -> str:
           "tarefa), como no MTEB-BR [16]. Mesmo protocolo para todos os modelos: mesmas instruções em português "
           "(só na query) e comprimento máximo de 512 tokens.\n"]
     if rel:
-        md.append(f"O **lumi-emb** é o checkpoint `{rel.get('source')}` "
-                  f"({rel.get('merge_selected_variant')}), escolhido no dev pela regra: {rel.get('rule')}\n")
+        md.append(f"O **lumi-emb** é o checkpoint {release_label(rel)}, escolhido no dev pela regra: "
+                  f"{rel.get('rule')}\n")
     rel_long = release_info("lumi-emb-long")
     if rel_long:
-        md.append(f"O **lumi-emb-long** é o checkpoint `{rel_long.get('source')}` "
-                  f"({rel_long.get('merge_selected_variant')}), escolhido no dev curto + longo pela mesma regra.\n")
+        # Cada release mostra a regra gravada no próprio choice.json (a do lumi-emb-long mudou depois do M-L).
+        rule = f"pela regra: {rel_long['rule']}" if rel_long.get("rule") else "pela mesma regra."
+        lost = rel_long.get("merge") and rel_long.get("source") != rel_long.get("merge")
+        md.append(f"O **lumi-emb-long** é o checkpoint {release_label(rel_long)}, escolhido no dev curto + longo {rule}"
+                  + (f" A melhor versão do merge {rel_long['merge']} ({rel_long.get('merge_selected_variant')}) "
+                     "não o superou." if lost else "") + "\n")
 
     # Tabela 12 — visão geral
     h12 = ["Modelo", "MTEB-BR Mean22 [IC 95%]"] + list(MTEB_PT_FAMILIES) + list(EXTRA_SUITES.values())
@@ -498,7 +529,7 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, model_name(c)) for c in ("lumi-emb", "C3-long", "lumi-emb-long")] \
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", "M-L", "lumi-emb-long")] \
         + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:
@@ -539,7 +570,7 @@ def build_report(ecfg: dict) -> str:
         note = ""
         relc = release_info(c) if c in RELEASES else {}
         if relc:
-            note = f"= {relc.get('source')} ({relc.get('merge_selected_variant')})"
+            note = f"= {release_label(relc, code=False)}"
         elif js.get("selected"):
             note = f"= {js['selected']}"
         rdev.append([c, f"{(js.get('dev') or {}).get('mean_ndcg@10', float('nan')):.4f}",
@@ -603,7 +634,10 @@ def card_block(S, lists, measured, rows14b, seeds, rows15, rh, rdev, xmean) -> s
     rml = mldr_long_rows(S, list(BASELINE_NAMES))
     if rml:
         md += ["#### MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
-    hl, rl = lemb_length_rows([(c, model_name(c)) for c in ("lumi-emb", "C3-long", "lumi-emb-long")]
+    # O C3-long fica de fora quando é a origem do lumi-emb-long (mesmos pesos, linha repetida).
+    long_src = release_info("lumi-emb-long").get("source")
+    hl, rl = lemb_length_rows([(c, cache_model(c)) for c in ("lumi-emb", "C3-long", "M-L", "lumi-emb-long")
+                               if c != long_src]
                               + [(BASELINE_NAMES[b], b) for b in BASELINE_NAMES])
     if rl:
         md += ["#### LongEmbed por comprimento (tokens)\n", _table(hl, rl), ""]
@@ -690,7 +724,7 @@ def figure_spec(S: dict, measured: list[str]) -> dict:
     for task, title in (("LEMBPasskeyRetrieval", "Passkey"), ("LEMBNeedleRetrieval", "Needle")):
         series = {}
         for c, _ in trio:
-            sc = split_scores(c if c in BASELINE_NAMES else model_name(c), task)
+            sc = split_scores(cache_model(c), task)
             pts = {int(sp.rsplit("_", 1)[-1]): 100 * v for sp, v in sc.items() if sp.rsplit("_", 1)[-1].isdigit()}
             if pts:
                 series[_label(c)] = pts

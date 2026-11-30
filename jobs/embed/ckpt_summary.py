@@ -34,8 +34,11 @@ for d in dirs:
     mr = d / "merge_report.json"
     if mr.exists():
         r = json.loads(mr.read_text())
+        # A regra de choose_release.py (média no dev; no empate, Borda), recalculada: os relatórios antigos
+        # gravaram a regra anterior, em que o empate na média ia sempre para o merge.
+        key = lambda v: (r["dev"][v]["mean_ndcg@10"], r["borda"].get(v, 0))  # noqa: E731
         print(f"merge: escolhido {r['selected']} | melhor individual {r['best_individual']} | "
-              f"merge >= melhor individual no dev: {r['merge_beats_best_individual_on_dev']}")
+              f"o merge fica (média no dev; no empate, Borda): {key(r['selected']) >= key(r['best_individual'])}")
         # Uma coluna por tarefa do dev: a média esconde perdas numa tarefa só (ex.: o retrieval_long).
         tasks = sorted({t for m in r["dev"].values() for t in m.get("tasks", {})})
         first = next(iter(r["dev"].values())).get("tasks", {})

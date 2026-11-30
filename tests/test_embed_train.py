@@ -405,6 +405,45 @@ def test_merge_fails_early_without_disk_space(tiny_dir, tmp_path, monkeypatch):
     assert not ckpt_dir("M-X-avg").exists() and not ckpt_dir("M-X").exists()
 
 
+def test_merge_wins_breaks_mean_ties_with_borda():
+    # Regra da release: média no dev; no empate, o Borda (como dentro de cada grupo); empate nos dois: o merge.
+    from lumi_embed.merge.run import merge_wins
+
+    s = {"m": {"mean_ndcg@10": 0.9756}, "i": {"mean_ndcg@10": 0.9756}, "w": {"mean_ndcg@10": 0.9779}}
+    assert not merge_wins(s, {"m": 7.5, "i": 8.5}, "m", "i")   # o caso do M-L contra o C3-long
+    assert merge_wins(s, {"m": 8.5, "i": 8.5}, "m", "i")
+    assert merge_wins(s, {"w": 0.0, "i": 8.5}, "w", "i")       # média maior: o Borda não entra
+
+
+def test_choose_release_recomputes_the_rule_from_the_report_scores(tmp_path):
+    # O merge_report.json do M-L gravou a regra antiga (empate na média = merge). O choose_release.py recalcula
+    # pela regra atual, a partir das notas e dos votos, e o lumi-emb-long passa a ser o C3-long.
+    import shutil
+    import subprocess
+    import sys
+
+    repo = Path(__file__).resolve().parents[1]
+    (tmp_path / "jobs/embed").mkdir(parents=True)
+    shutil.copy(repo / "jobs/embed/choose_release.py", tmp_path / "jobs/embed/choose_release.py")
+    ck = tmp_path / "checkpoints"
+    for n in ("C3-long", "M-L"):
+        (ck / n / "model").mkdir(parents=True)
+        (ck / n / "model" / "config.json").write_text("{}")
+        (ck / n / "model" / "meta.json").write_text(json.dumps({"origem": n}))
+    var = "M-L-slerp-C3-long-lumi-emb-t0.25"
+    (ck / "M-L" / "merge_report.json").write_text(json.dumps({
+        "selected": var, "best_individual": "C3-long", "merge_beats_best_individual_on_dev": True,
+        "dev": {var: {"mean_ndcg@10": 0.9756}, "C3-long": {"mean_ndcg@10": 0.9756}},
+        "borda": {var: 7.5, "C3-long": 8.5}}))
+    out = subprocess.run([sys.executable, str(tmp_path / "jobs/embed/choose_release.py"), "M-L", "lumi-emb-long"],
+                         capture_output=True, text=True, check=True).stdout
+    assert out.startswith("lumi-emb-long = C3-long\n")
+    choice = json.loads((ck / "lumi-emb-long" / "choice.json").read_text())
+    assert choice["source"] == "C3-long" and choice["dev_borda"] == {"merge": 7.5, "best_individual": 8.5}
+    meta = json.loads((ck / "lumi-emb-long" / "model" / "meta.json").read_text())
+    assert meta["origem"] == "C3-long" and meta["release"]["source"] == "C3-long"
+
+
 def test_prune_merge_removes_only_discarded_variants(tmp_path):
     # jobs/embed/prune_merge.py: apaga as versões da grade (a escolhida só se o merge tem os mesmos pesos),
     # nunca candidatos, o merge ou releases; sem --apply, só mostra.

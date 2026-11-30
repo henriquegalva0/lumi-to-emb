@@ -60,6 +60,35 @@ def test_report_only_uses_result_files(tmp_path, monkeypatch):
     assert (tmp_path / "results/embed/tables/table13b_mteb_br_tasks.csv").exists()
 
 
+def test_release_moved_to_individual_checkpoint_reads_its_results(tmp_path, monkeypatch):
+    # O lumi-emb-long passou do merge M-L ao C3-long. As notas antigas dele foram para as pastas do M-L no
+    # cache; sem pasta própria, a release lê as da nova origem, inclusive o MLDR-pt em 8k.
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
+    (tmp_path / "docs" / "huggingface").mkdir(parents=True)
+    (tmp_path / "docs" / "huggingface" / "README.md").write_text("<!-- RESULTS:START -->\n<!-- RESULTS:END -->\n")
+    cache = tmp_path / "results" / "embed" / "mteb"
+    for i, t in enumerate(rep.MTEB_BR_TASKS):
+        _write_result(cache, "lumi-embed/C3-long", t, 0.62 + 0.001 * i)
+        _write_result(cache, "lumi-embed/M-L", t, 0.63 + 0.001 * i)
+    _write_result(cache, "lumi-embed/C3-long-L8192", "MultiLongDocRetrieval", 0.7568)
+    _write_result(cache, "lumi-embed/M-L-L8192", "MultiLongDocRetrieval", 0.7394)
+    rel = tmp_path / "checkpoints" / "lumi-emb-long"
+    rel.mkdir(parents=True)
+    (rel / "choice.json").write_text(json.dumps({"source": "C3-long", "merge": "M-L",
+                                                 "merge_selected_variant": "M-L-slerp-x-t0.25"}))
+    assert rep.cache_model("lumi-emb-long") == "lumi-embed/C3-long"
+    assert rep.cache_model("lumi-emb") == "lumi-embed/lumi-emb"   # release sem choice.json: o próprio nome
+    md = rep.build_report({})
+    assert ("O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pela mesma regra. A "
+            "melhor versão do merge M-L (M-L-slerp-x-t0.25) não o superou.") in md
+    t12 = md.split("## Tabela 12")[1].split("## Tabela 13")[0]
+    rows = {line.split("|")[1].strip(): line for line in t12.splitlines() if line.startswith("| ")}
+    assert "63.05 [" in rows["lumi-emb-long"] and "63.05 [" in rows["C3-long"] and "64.05 [" in rows["M-L"]
+    mldr = {r[0]: r for r in rep.mldr_long_rows(rep.collect([]), [])}
+    assert mldr["lumi-emb-long"][2] == "75.68" and mldr["M-L"][2] == "73.94"
+
+
 def test_report_release_seeds_and_hypotheses(tmp_path, monkeypatch):
     monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
     monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
