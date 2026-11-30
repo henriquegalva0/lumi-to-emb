@@ -30,7 +30,7 @@ from .stats import bootstrap_mean, load_scores, paired_bootstrap
 log = logging.getLogger("lumi_embed.report")
 
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
-               "C2-ib", "C2-direct", "C3-long", "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb",
+               "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb",
                "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
@@ -256,7 +256,7 @@ def main_ref(S: dict) -> str:
 def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
-    for c in ["lumi-emb", "C3-long", "M-L", "lumi-emb-long"] + list(baselines):
+    for c in ["lumi-emb", "C3-long", "C4-anint-a", "C4-anint-b", "M-L", "lumi-emb-long"] + list(baselines):
         long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
@@ -529,7 +529,8 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", "M-L", "lumi-emb-long")] \
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", "C4-anint-a", "C4-anint-b", "M-L",
+                                                 "lumi-emb-long")] \
         + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:

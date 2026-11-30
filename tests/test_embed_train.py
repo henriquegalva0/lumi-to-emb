@@ -60,6 +60,56 @@ def test_mrl_averages_dimensions():
     assert torch.isfinite(mrl) and not torch.allclose(base, mrl)
 
 
+def test_multipos_loss_matches_manual_and_masks_false_negatives():
+    from lumi_embed.train.losses import multipos_loss
+
+    q, d = _unit(2), _unit(5, seed=4)
+    mask = torch.tensor([[1, 1, 0, 0, 0], [0, 0, 1, 0, 0]], dtype=torch.bool)   # q0: 2 positivos; q1: 1
+    origin = torch.tensor([0, 2])
+    got = multipos_loss(q, d, mask, origin, LossConfig(mode="multipos", temperature=0.05, fn_margin=10.0))
+    per_q = []
+    for i in range(2):
+        pos = [j for j in range(5) if mask[i, j]]
+        neg = [j for j in range(5) if not mask[i, j]]
+        ls = [-torch.log_softmax(torch.tensor([float(q[i] @ d[p])] + [float(q[i] @ d[n]) for n in neg]) / 0.05, 0)[0]
+              for p in pos]
+        per_q.append(torch.stack(ls).mean())
+    assert torch.allclose(got, torch.stack(per_q).mean(), atol=1e-5)
+    # um "negativo" muito mais parecido com a query que o original é provável falso negativo: sai da conta
+    q2 = F.normalize(torch.tensor([[1.0, 0.0]]), dim=-1)
+    d2 = F.normalize(torch.tensor([[0.6, 0.8], [1.0, 0.0], [0.0, 1.0]]), dim=-1)
+    m2, o2 = torch.tensor([[True, False, False]]), torch.tensor([0])
+    strict = multipos_loss(q2, d2, m2, o2, LossConfig(mode="multipos", temperature=1.0, fn_margin=0.1))
+    loose = multipos_loss(q2, d2, m2, o2, LossConfig(mode="multipos", temperature=1.0, fn_margin=10.0))
+    assert strict < loose
+
+
+def test_multipos_batch_marks_every_document_with_the_original():
+    # Uma emenda é positiva para todas as queries cujo original ela contém, e negativa para as outras.
+    import random
+
+    from lumi_embed.modeling.embedder import EmbedSpec
+    from lumi_embed.train.contrastive import MULTIPOS_SEP, multipos_batch, multipos_texts
+
+    spec = EmbedSpec.from_dict({"direction": "C", "pooling": "eos", "max_length": 64})
+    docs = ["doc zero", "doc um", "doc dois", "doc tres"]
+    a = {"id": "a", "query": "qa", "positive": docs[0], "gold": 0, "windows": [[0, 1], [2, 0], [0, 3, 1]],
+         "negatives": [{"text": "neg a"}]}
+    b = {"id": "b", "query": "qb", "positive": docs[1], "gold": 1, "windows": [[0, 1], [1, 2]], "negatives": []}
+    r = {"id": "r", "query": "qr", "positive": "replay", "negatives": [{"text": "neg r"}]}
+    rows = [multipos_texts(x, spec, 1, docs, 3, random.Random(0)) for x in (a, b, r)]
+    assert rows[0][2][0] == (docs[0], frozenset([("g", 0)])) and len(rows[0][2]) == 3   # original + 2 sorteadas
+    assert len(rows[1][2]) == 3 and len(rows[2][2]) == 1
+    qs, dl, mask, origin = multipos_batch(rows)
+    col = {t: i for i, t in enumerate(dl)}
+    both, only_b = col[MULTIPOS_SEP.join(["doc zero", "doc um"])], col[MULTIPOS_SEP.join(["doc um", "doc dois"])]
+    assert qs == ["qa", "qb", "qr"] and mask[0, both] and mask[1, both]
+    assert mask[1, only_b] and not mask[0, only_b] and not mask[2, both]
+    assert [dl[i] for i in origin] == [docs[0], docs[1], "replay"] and int(mask[2].sum()) == 1
+    assert not mask[:, col["neg a"]].any() and len(dl) == len(set(dl))
+    assert [len(t) for t in dl] == sorted((len(t) for t in dl), reverse=True)
+
+
 @pytest.fixture(scope="module")
 def tiny_dir(tmp_path_factory, tiny_tok_dir):
     return build_tiny_backbone_dir(tmp_path_factory.mktemp("tiny_train"), tiny_tok_dir)
@@ -155,6 +205,53 @@ def test_train_loop_saves_loadable_embedder(tiny_dir, tmp_path, monkeypatch, met
     assert len(log) == 3 and all(torch.isfinite(torch.tensor(r["loss"])) for r in log)
     base = LumiEmbedder.from_pretrained(str(tiny_dir), dtype=torch.float32, use_hub_kernels=False)
     assert not torch.allclose(base.encode(["a cidade"]), m.encode(["a cidade"]), atol=1e-4)  # os pesos mudaram
+
+
+def test_multipos_training_keeps_the_best_dev_step(tiny_dir, tmp_path, monkeypatch):
+    # Estágio AnInter em miniatura: exemplos com `gold`/`windows` + replay, perda multipos com GradCache, e o
+    # modelo final vindo do melhor passo no dev (keep_best), não do último.
+    from lumi_embed.data.anint import windows
+    from lumi_embed.train import contrastive as ct
+
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    sets = tmp_path / "data/embed/sets"
+    base_rows = _write_set(sets / "tmp" / "base.jsonl", 12, seed=4)
+    golds = [r["positive"] for r in base_rows[:8]]
+    (sets / "anint").mkdir(parents=True)
+    (sets / "anint/golds.jsonl").write_text("".join(json.dumps({"gold": i, "text": t}) + "\n"
+                                                    for i, t in enumerate(golds)))
+    wins = windows(8, [1, 2], seed=0)
+    rows = [{**r, "id": f"a{i}", "task": "retrieval", "gold": i, "windows": wins[i]}
+            for i, r in enumerate(base_rows[:8])] + base_rows[8:]
+    (sets / "anint-a").mkdir()
+    (sets / "anint-a/train.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
+    _write_set(sets / "S2" / "dev.jsonl", 6, seed=5)
+
+    def cfg(keep):
+        return {"seed": 2, "init": str(tiny_dir), "model": {"use_hub_kernels": False},
+                "embedding": {"direction": "C", "pooling": "eos", "max_length": 64},
+                "data": {"train": "sets/anint-a/train.jsonl", "docs": "sets/anint/golds.jsonl",
+                         "dev": "sets/S2/dev.jsonl", "negatives_per_example": 2, "positives_per_example": 4},
+                "loss": {"mode": "multipos", "temperature": 0.05},
+                "train": {"method": "lora", "lr": 1e-3, "batch_size": 4, "micro_batch": 3, "epochs": 1,
+                          "warmup_steps": 1, "eval_every": 1, "keep_best": keep, "lora": TINY_LORA,
+                          "gradient_checkpointing": False}}
+
+    def fake_dev(scores):  # dev de mentira: a melhor nota fica no passo 1
+        it = iter(scores)
+        return lambda model, dev: {"mean_ndcg@10": next(it), "tasks": {}}
+
+    best = ct.train(cfg(True), "T-anint-best", dev_eval_fn=fake_dev([0.9, 0.5, 0.4, 0.3]))
+    last = ct.train(cfg(False), "T-anint-last", dev_eval_fn=fake_dev([0.9, 0.5, 0.4, 0.3]))
+    meta = json.loads((best / "meta.json").read_text())
+    assert meta["steps"] == 3 and meta["best_step"] == 1 and (best.parent / "best_adapter.pt").exists()
+    log = [json.loads(x) for x in (best.parent / "train_log.jsonl").read_text().splitlines()]
+    assert len(log) == 3 and all(torch.isfinite(torch.tensor(r["loss"])) for r in log)
+    mb = LumiEmbedder.from_pretrained(str(best), dtype=torch.float32, use_hub_kernels=False)
+    ml = LumiEmbedder.from_pretrained(str(last), dtype=torch.float32, use_hub_kernels=False)
+    base = LumiEmbedder.from_pretrained(str(tiny_dir), dtype=torch.float32, use_hub_kernels=False)
+    eb, el, e0 = (m.encode(["a cidade e o porto"]) for m in (mb, ml, base))
+    assert not torch.allclose(eb, el, atol=1e-5) and not torch.allclose(eb, e0, atol=1e-5)
 
 
 def test_train_resumes_from_saved_state(tiny_dir, tmp_path, monkeypatch):

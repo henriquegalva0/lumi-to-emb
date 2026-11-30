@@ -29,7 +29,7 @@ from ..modeling.export import save_embedder
 from ..utils import (EmbedError, ckpt_dir, data_dir, ensure_free_space, iter_jsonl, run_metadata,
                      seed_everything, write_json)
 from .gradcache import gradcache_step
-from .losses import LossConfig, contrastive_loss
+from .losses import LossConfig, contrastive_loss, multipos_loss
 
 log = logging.getLogger("lumi_embed.train")
 
@@ -65,6 +65,38 @@ def example_texts(ex: dict, spec: EmbedSpec, k_neg: int, neg_field: str = "negat
     pos = side(ex["positive"])
     negs = [side(n["text"] if isinstance(n, dict) else n) for n in (ex.get(neg_field) or [])[:k_neg]]
     return q, pos, negs
+
+
+MULTIPOS_SEP = "\n\n"  # entre os documentos de uma emenda (o mesmo de data/anint.py)
+
+
+def load_docs(path: Path) -> list[str]:
+    """Documentos originais do AnInter (sets/anint/golds.jsonl), na ordem do índice `gold` dos exemplos."""
+    if not path.exists():
+        raise EmbedError(f"Documentos do AnInter não encontrados: {path}. Rode `data anint` antes.")
+    return [r["text"] for r in iter_jsonl(path)]
+
+
+def multipos_texts(ex: dict, spec: EmbedSpec, k_neg: int, docs: list[str], n_pos: int, rng: random.Random,
+                   neg_field: str = "negatives"):
+    """(query, chave, [(positivo, chaves)], [negativos]) para a perda multipos.
+
+    Exemplo do AnInter (campo `gold`): chave = o documento original; positivos = o original e até n_pos − 1
+    emendas sorteadas entre as que o contêm (`windows`, listas de índices em `docs`). Cada documento leva as
+    chaves de todos os originais que contém: ele é positivo para cada uma dessas queries, e negativo para as
+    outras do lote. Exemplo comum (replay do S2): um positivo só, com chave própria.
+    """
+    q, pos, negs = example_texts(ex, spec, k_neg, neg_field)
+    if "gold" not in ex:
+        key = ("r", str(ex.get("id") or ex["query"]))
+        return q, key, [(pos, frozenset([key]))], negs
+    key = ("g", int(ex["gold"]))
+    wins = list(ex.get("windows") or [])
+    if len(wins) > n_pos - 1:
+        wins = rng.sample(wins, n_pos - 1)
+    positives = [(pos, frozenset([key]))] + [
+        (MULTIPOS_SEP.join(docs[j] for j in w), frozenset(("g", int(j)) for j in w)) for w in wins]
+    return q, key, positives, negs
 
 
 # --------------------------------------------------------------------------- modelo
@@ -214,6 +246,13 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
     loss_cfg = LossConfig.from_dict(cfg.get("loss", {}))
     k_neg = int(cfg["data"].get("negatives_per_example", 1))
     neg_field = cfg["data"].get("negatives_field", "negatives")
+    docs: list[str] = []
+    if loss_cfg.mode == "multipos":
+        docs = load_docs(resolve_data(cfg["data"]["docs"]))
+        n_pos = int(cfg["data"].get("positives_per_example", 21))
+    keep_best = bool(tcfg.get("keep_best", False))
+    if keep_best and tcfg.get("method", "lora") != "lora":
+        raise EmbedError("keep_best guarda só os adaptadores LoRA; use method: lora.")
     batch = int(tcfg["batch_size"])
     micro = int(tcfg.get("micro_batch", 16))
     epochs = float(tcfg.get("epochs", 1))
@@ -239,6 +278,14 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
         info = state.load(model, optim, sched)
         step, epoch, cursor = info["step"], info["epoch"], info["cursor"]
         log.info("Retomando %s do passo %d (época %d)", ckpt_id, step, epoch)
+    # keep_best: os adaptadores LoRA do melhor passo no dev (média por tarefa) ficam em best_adapter.pt e
+    # voltam ao modelo antes da fusão. Na retomada, o melhor valor vem do train_log.jsonl.
+    best_file, best = out / "best_adapter.pt", {"dev": -1.0, "step": None}
+    if keep_best and (out / "train_log.jsonl").exists() and best_file.exists():
+        for line in (out / "train_log.jsonl").read_text().splitlines():
+            r = json.loads(line) if line.strip() else {}
+            if r.get("dev") and r["step"] <= step and r["dev"]["mean_ndcg@10"] > best["dev"]:
+                best = {"dev": r["dev"]["mean_ndcg@10"], "step": r["step"]}
 
     def order_for(ep: int) -> list[int]:
         idx = list(range(len(data)))
@@ -272,7 +319,11 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
         if (spec.max_length, micro_now) != phase:
             phase = (spec.max_length, micro_now)
             log.info("Fase a partir do passo %d: até %d tokens, micro-lote %d", step + 1, *phase)
-        rows = [example_texts(data[i], spec, k_neg, neg_field) for i in idx]
+        if loss_cfg.mode == "multipos":
+            rng = random.Random(seed * 1_000_003 + step)
+            rows = [multipos_texts(data[i], spec, k_neg, docs, n_pos, rng, neg_field) for i in idx]
+        else:
+            rows = [example_texts(data[i], spec, k_neg, neg_field) for i in idx]
         optim.zero_grad(set_to_none=True)
         with autocast:
             loss = _step(model, rows, loss_cfg, micro_now, spec, device)
@@ -288,6 +339,11 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
         if dev is not None and eval_every and step % eval_every == 0:
             rec["dev"] = dev_eval_fn(model, dev)
             log.info("dev no passo %d: %s", step, rec["dev"])
+            if keep_best and rec["dev"]["mean_ndcg@10"] > best["dev"]:
+                best = {"dev": rec["dev"]["mean_ndcg@10"], "step": step}
+                torch.save({n: p.detach().cpu() for n, p in model.backbone.named_parameters() if p.requires_grad},
+                           best_file)
+                log.info("melhor no dev até aqui (passo %d): adaptadores salvos", step)
             model.train()
         with open(log_path, "a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec) + "\n")
@@ -304,7 +360,18 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
         log.warning("SIGTERM recebido: estado salvo no passo %d. Reenvie o job para continuar.", step)
         return out
 
-    # ---- fim: funde LoRA, avalia e exporta
+    # ---- fim: volta ao melhor passo no dev (keep_best), funde LoRA, avalia e exporta
+    if keep_best and dev is not None and eval_every:
+        last = dev_eval_fn(model, dev) if step % eval_every else None
+        if last is not None and last["mean_ndcg@10"] > best["dev"]:
+            best = {"dev": last["mean_ndcg@10"], "step": step}
+        elif best["step"] is not None and best["step"] != step:
+            sd = torch.load(best_file, map_location="cpu")
+            for n, p in model.backbone.named_parameters():
+                if n in sd:
+                    p.data.copy_(sd[n].to(p.device, p.dtype))
+            log.info("keep_best: adaptadores do passo %d (dev %.4f), não do último (%d)", best["step"],
+                     best["dev"], step)
     if hasattr(model.backbone, "merge_and_unload"):
         model.backbone = model.backbone.merge_and_unload()
     model.eval()
@@ -312,6 +379,7 @@ def train(cfg: dict, ckpt_id: str, *, max_minutes: float | None = None, dev_eval
     meta = run_metadata(cfg, ckpt_id=ckpt_id, seed=seed, steps=step, epochs_done=step / steps_per_epoch,
                         hub_kernels=model.kernel_info,
                         n_train=len(data), dev=dev_metrics,
+                        best_step=best["step"] if keep_best else None,
                         train_minutes=round((time.time() - t_start) / 60, 1))
     save_embedder(model, out / "model", meta=meta)
     write_json(out / "summary.json", {k: v for k, v in meta.items() if k != "config"})
@@ -341,7 +409,37 @@ def _doc_ids(texts: list[str], device) -> torch.Tensor:
     return torch.tensor([hash(t) & 0x7FFFFFFFFFFF for t in texts], device=device)
 
 
+def multipos_batch(rows) -> tuple[list[str], list[str], torch.Tensor, torch.Tensor]:
+    """Queries, documentos únicos do lote (do mais longo ao mais curto, para os micro-lotes do GradCache
+    terem comprimentos parecidos), máscara [B, M] de positivos e a coluna do original de cada query."""
+    keys: dict[str, set] = {}
+    for _, _, positives, negs in rows:
+        for text, ks in positives:
+            keys.setdefault(text, set()).update(ks)
+        for text in negs:
+            keys.setdefault(text, set())
+    docs = sorted(keys, key=len, reverse=True)
+    col = {t: i for i, t in enumerate(docs)}
+    mask = torch.zeros(len(rows), len(docs), dtype=torch.bool)
+    for i, (_, key, _, _) in enumerate(rows):
+        for t, ks in keys.items():
+            if key in ks:
+                mask[i, col[t]] = True
+    origin = torch.tensor([col[r[2][0][0]] for r in rows], dtype=torch.long)
+    return [r[0] for r in rows], docs, mask, origin
+
+
 def _step(model, rows, loss_cfg: LossConfig, micro: int, spec: EmbedSpec, device) -> float:
+    if loss_cfg.mode == "multipos":
+        qs, docs, mask, origin = multipos_batch(rows)
+        encs = [model.tokenize(qs, spec.max_length), model.tokenize(docs, spec.max_length)]
+        encs = [{k: v.to(device) for k, v in e.items()} for e in encs]
+        mask, origin = mask.to(device), origin.to(device)
+
+        def mp_loss(leaves):
+            return multipos_loss(leaves[0], leaves[1], mask, origin, loss_cfg)
+
+        return gradcache_step(model, encs, mp_loss, chunk=micro)
     if loss_cfg.mode == "inbatch":
         qs, ps, negs, owner = _flatten(rows)
         encs = [model.tokenize(qs, spec.max_length), model.tokenize(ps, spec.max_length),

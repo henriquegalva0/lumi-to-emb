@@ -274,6 +274,53 @@ def test_needle_dev_hides_dev_positives_in_shared_long_backgrounds(monkeypatch):
         nd.build_needle_dev(tok, s2, long_dev, n_needles=12, n_backgrounds=4)
 
 
+def test_anint_windows_selection_and_stages(tmp_path, monkeypatch):
+    # AnInter: janela circular do paper (cada resposta em k + 1 emendas por nível), pares inéditos primeiro,
+    # sem contaminação nem acusados pela auditoria, e replay curto do S2 na proporção pedida.
+    from lumi_embed.data import anint as an
+
+    w = an.windows(10, [1, 2, 3], seed=0)
+    assert all(len(x) == 2 + 3 + 4 for x in w) and all(g in win for g, ws in enumerate(w) for win in ws)
+    assert an.windows(10, [1, 2, 3], seed=0) == w
+    monkeypatch.setattr(an, "audit_hit_ids", lambda: {"m3"})
+
+    def ex(i, gap=0.3, words=150, ds="wikipedia_pt", rank=1, task="retrieval"):
+        return {"id": f"m{i}", "task": task, "query": f"q{i}", "positive": " ".join([f"p{i}"] * words),
+                "pos_score": 0.8, "naive_negatives": [{"text": f"n{i}", "score": round(0.8 - gap, 4)}],
+                "negatives": [{"text": f"n{i}", "score": round(0.8 - gap, 4)}], "teacher": {"rank_pos": rank},
+                "source": {"dataset": ds}}
+
+    acfg = {"components": ["natural", "mmarco"], "words": [100, 250], "min_gap": 0.15, "n_queries": 6,
+            "negatives": 1, "replay_s2": 0.5, "stages": {"anint-a": [1, 2], "anint-b": [3]}}
+    cands = [ex(i) for i in range(6)] + [ex(6, ds="mmarco_pt"), ex(7)]
+    rejected = [ex(20, gap=0.05), ex(21, words=50), ex(22, rank=2), ex(23, ds="gooaq"), ex(24, task="sts")]
+    assert all(an.eligible(c, acfg) for c in cands) and not any(an.eligible(c, acfg) for c in rejected)
+    s2 = [{"id": f"s{i}", "task": "sts", "query": f"a{i}", "positive": f"b{i}", "negatives": []} for i in range(10)]
+    seen = {"m0", "m1"}
+    golds, sets, info = an.build_anint(cands, s2, acfg, seen, lambda t: t == "q5", seed=0)
+    assert info["selection"] == {"fresh": 4, "seen": 2, "skipped_audit_or_duplicate": 1, "skipped_contaminated": 1}
+    assert {g.split()[0] for g in golds[:4]} == {"p2", "p4", "p6", "p7"}            # inéditos primeiro
+    assert {g.split()[0] for g in golds[4:]} == {"p0", "p1"}
+    for stage, per_query in (("anint-a", 2 + 3), ("anint-b", 4)):
+        rows = sets[stage]
+        mine = [r for r in rows if "gold" in r]
+        assert len(mine) == 6 and len(rows) - len(mine) == 6                         # replay: 50 %
+        for r in mine:
+            assert golds[r["gold"]] == r["positive"] and len(r["windows"]) == per_query
+            assert all(r["gold"] in win for win in r["windows"]) and len(r["negatives"]) == 1
+            assert r["source"]["fresh"] == (r["source"]["of"] not in seen)
+    assert info["stages"]["anint-b"]["windows_per_query"] == 4 and info["replay_s2"] == 6
+    with pytest.raises(Exception, match="insuficientes"):
+        an.build_anint([], s2, acfg, seen, lambda t: False, seed=0)
+
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    for name, ids in (("S2/train", ["a", "b"]), ("long/dev", ["c"]), ("anint-a/train", ["z"]), ("needle/dev", ["y"])):
+        f = tmp_path / "data/embed/sets" / f"{name}.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("".join(json.dumps({"id": i}) + "\n" for i in ids))
+    assert an.seen_ids() == {"a", "b", "c"}                                          # sem os derivados
+
+
 def test_mmarco_samples_only_queries_with_triples(data_cfg, tmp_path, monkeypatch):
     # Regressão: as queries eram sorteadas entre todas as de treino, mas só as que estão nos trios
     # oficiais têm positivo; metade das escolhidas sumia.

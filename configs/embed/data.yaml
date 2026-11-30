@@ -206,3 +206,16 @@ mix:                                # Tabela 3 do plano
 needle:
   n_needles: 300
   n_backgrounds: 10
+
+# Treino anti-interferência (data/anint.py; AnInter, EMNLP 2026): respostas de 100 a 250 palavras que o teacher
+# põe em 1º lugar com folga >= min_gap sobre o 2º candidato, emendadas a k outras (janela circular do paper).
+# Pares inéditos primeiro; todos passam pelo índice de contaminação atual. ~30 % de replay curto do S2.
+anint:
+  inputs: [mined/retrieval.jsonl]
+  components: [natural, synth_retrieval, mmarco]
+  words: [100, 250]
+  min_gap: 0.15
+  n_queries: 4000
+  negatives: 4
+  replay_s2: 0.3
+  stages: {anint-a: [1, 2, 3, 4, 5], anint-b: [6, 7, 8, 9, 10]}

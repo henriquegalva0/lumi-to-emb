@@ -7,6 +7,10 @@
         m_ij = 0 se s(q_i, d_j) > s(q_i, d_i+) + margem, ou se d_j é o próprio positivo.
         Opcional: termos query–query e documento–documento no denominador.
 - Matryoshka (MRL, A12): média da perda em várias dimensões truncadas e renormalizadas.
+- `multipos` (AnInter, Multi-Positive InfoNCE): cada query tem vários positivos (o documento original e as
+        emendas que o contêm). Cada positivo concorre só com os negativos da query (todo documento do lote
+        que não contém o original dela), e a perda é a média por positivo e depois por query. Usa a mesma
+        máscara de falso negativo do `inbatch`, medida contra o documento original.
 
 Embeddings chegam normalizados (L2), então s = cosseno.
 """
@@ -23,7 +27,7 @@ NEG_INF = -1e4  # finito: evita NaN no softmax quando uma linha fica toda mascar
 
 @dataclass
 class LossConfig:
-    mode: str = "hn"                 # hn | inbatch
+    mode: str = "hn"                 # hn | inbatch | multipos
     temperature: float = 0.02
     fn_margin: float = 0.1           # máscara de falso negativo (inbatch)
     qq_dd: bool = False              # termos q–q e d–d no denominador (inbatch)
@@ -92,6 +96,24 @@ def info_nce(q, p, n, n_owner, cfg: LossConfig, pos_ids=None, neg_ids=None) -> t
     else:
         raise ValueError(f"modo de perda desconhecido: {cfg.mode}")
     return F.cross_entropy(logits.float(), target)
+
+
+def multipos_loss(q, d, pos_mask, origin, cfg: LossConfig) -> torch.Tensor:
+    """q: [B, D]; d: [M, D] (todos os documentos do lote); pos_mask: [B, M] (o documento contém o positivo
+    da query); origin: [B] (coluna do documento original de cada query).
+
+    ℓ(q, p) = −log e^{s(q,p)/τ} / (e^{s(q,p)/τ} + Σ_{n ∉ P(q)} e^{s(q,n)/τ}), média por positivo e por query.
+    """
+    b = q.shape[0]
+    s = (q @ d.T).float()
+    with torch.no_grad():
+        s_origin = s[torch.arange(b, device=q.device), origin].unsqueeze(1)
+        neg_mask = ~pos_mask & ~(s > s_origin + cfg.fn_margin)   # fora: positivos e prováveis falsos negativos
+    logits = s / cfg.temperature
+    neg_lse = torch.logsumexp(logits.masked_fill(~neg_mask, NEG_INF), dim=1, keepdim=True)
+    per = torch.logaddexp(logits, neg_lse) - logits               # −log softmax do positivo contra os negativos
+    per = per.masked_fill(~pos_mask, 0.0)
+    return (per.sum(1) / pos_mask.sum(1).clamp(min=1)).mean()
 
 
 def contrastive_loss(q, p, n, n_owner, cfg: LossConfig, pos_ids=None, neg_ids=None) -> torch.Tensor:

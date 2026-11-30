@@ -33,6 +33,7 @@ case "$STEP" in
   decontam|audit)          profile=cpu; hours=8; mem=64g ;;
   mix|report)              profile=cpu; hours=2; mem=32g ;;
   needle)                  profile=cpu; hours=1; mem=16g ;;   # só o tokenizer; lê os dois devs
+  anint)                   profile=cpu; hours=4; mem=64g ;;   # índice de contaminação + pares minerados
   publish|card)            profile=cpu; hours=3; mem=16g; cpus=2 ;;
   hubcheck)                profile=cpu; hours=2; mem=48g ;;   # classe menor; baixa ~7 GB do Hub
   check|export-base|verify) hours=2 ;;

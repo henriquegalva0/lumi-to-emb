@@ -1,0 +1,5 @@
+# AnInter, etapa b (k = 6..10), a partir da etapa a: no paper, o treino progressivo levou a robustez de
+# 35,2 para 47,4 (TanIn) contra o treino direto em k = 1..10.
+inherit: _anint.yaml
+init: ckpt:C4-anint-a
+data: {train: sets/anint-b/train.jsonl}

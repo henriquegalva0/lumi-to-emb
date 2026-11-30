@@ -47,6 +47,8 @@ setup → check → eval R0/R0e (referência zero-shot)
 | 16c | `merge M-L` | sim | Grade entre o C3-long e o lumi-emb, escolhida no dev curto + longo | `checkpoints/M-L/` |
 | 16d | `needle` | não | Dev de agulha em PT-BR: positivos de retrieval do dev curto escondidos em fundos feitos do dev longo, em 2k, 4k e 8k tokens (nada gerado, nada do treino) | `data/embed/sets/needle/` |
 | 16e | `dev <ID> [<ID> ...] --set sets/needle/dev.jsonl` | sim | Avalia checkpoints prontos num dev, sem treino nem merge; leitura com `python3 jobs/embed/dev_scores.py needle` | `results/embed/dev/<tag>/` |
+| 16f | `anint` | não | Dados do treino anti-interferência: respostas emendadas a outras (janela circular), pares inéditos primeiro, filtro de contaminação, 30 % de replay do S2 | `data/embed/sets/anint/`, `anint-a/`, `anint-b/` |
+| 16g | `train C4-anint-a` → `train C4-anint-b` | sim | Estágio AnInter (perda `multipos`) a partir do C3-long, em duas etapas (k = 1..5, depois 6..10); modelo final no melhor passo do dev curto + dev de agulha | `checkpoints/C4-anint-a/`, `C4-anint-b/` |
 | 17 | `verify <ID>` | sim | T1–T4 em qualquer checkpoint (obrigatório antes de publicar) | `checkpoints/<ID>/verify.json` |
 | 17b | `train-eval <ID>[,<ID>...] <suítes>` | sim | Treina os IDs em ordem e avalia o último, num job só (ablações na fila, sem acompanhamento) | `checkpoints/<ID>/`, `results/embed/mteb/` |
 | 18 | `eval <ID> smoke mteb_br mteb_pt` (+ `longembed eng_v2 mldr_pt_long` nos finalistas; `mmteb` opcional) | sim | Avaliação. A `mldr_pt_long` avalia o MLDR em português com documentos de até 8k tokens, num cache separado | `results/embed/mteb/` |

@@ -1,0 +1,4 @@
+# AnInter, etapa a (k = 1..5: o original + 20 emendas por consulta), a partir do C3-long (o lumi-emb-long).
+inherit: _anint.yaml
+init: ckpt:C3-long
+data: {train: sets/anint-a/train.jsonl}

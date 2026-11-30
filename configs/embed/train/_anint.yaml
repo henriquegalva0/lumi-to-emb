@@ -1,0 +1,19 @@
+# Estágio anti-interferência (AnInter, EMNLP 2026) sobre o modelo longo: cada consulta deve achar o seu
+# documento original e todas as emendas que o contêm, entre os outros documentos do lote (perda multipos,
+# τ = 0,02, com GradCache e máscara de falso negativo). ~30 % de replay curto do S2. O modelo final é o do
+# melhor passo no dev curto + dev de agulha (keep_best), não o do último.
+inherit: _s2.yaml
+data:
+  docs: sets/anint/golds.jsonl
+  dev: [sets/S2/dev.jsonl, sets/needle/dev.jsonl]
+  negatives_per_example: 4
+  positives_per_example: 21          # o original + 20 emendas (etapa a: todas; etapa b: 20 sorteadas de 45)
+embedding: {max_length: 4096}        # emendas de até 6 (etapa a) ou 11 (etapa b) respostas de 100–250 palavras
+loss: {mode: multipos, temperature: 0.02, fn_margin: 0.1}
+train:
+  stage: anint
+  batch_size: 16                     # ~11 consultas do AnInter + ~5 de replay: ~300 documentos por passo
+  micro_batch: 8                     # micro-lote do GradCache (documentos de até 4k tokens)
+  epochs: 3                          # o paper faz 20 épocas com 3.656 consultas; aqui, 3 e o melhor passo no dev
+  eval_every: 100
+  keep_best: true

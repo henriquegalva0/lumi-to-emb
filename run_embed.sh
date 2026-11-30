@@ -12,6 +12,7 @@
 #   mine                         teacher + negativos difíceis                       (GPU, vLLM)
 #   mix [--only long]            conjuntos S1, S2, ablações, R1, S-long e dev       (CPU)
 #   needle                       dev de agulha em PT-BR (sets/needle), a partir dos devs (CPU)
+#   anint                        dados do treino anti-interferência (sets/anint-a, anint-b) (CPU)
 #   export-base                  R0 = lumi-4b sem treino, como embedder
 #   verify ID                    T1–T4 num checkpoint                               (GPU)
 #   train ID [--max-minutes N]   treina configs/embed/train/ID.yaml                 (GPU)
@@ -125,6 +126,7 @@ main() {
     mine)        vllm_env || die "vLLM não encontrado: rode este comando na imagem vllm/vllm-openai:v0.29.0."; gpu_banner; run data mine ;;
     mix)         embed_env; run data mix "$@" ;;
     needle)      embed_env; run data needle ;;
+    anint)       embed_env; run data anint ;;
     export-base) embed_env; run export-base ;;
     verify)      embed_env; gpu_banner; run verify "$@" ;;
     dev)         embed_env; gpu_banner; run dev "$@" ;;
