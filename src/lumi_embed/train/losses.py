@@ -11,6 +11,9 @@
         emendas que o contêm). Cada positivo concorre só com os negativos da query (todo documento do lote
         que não contém o original dela), e a perda é a média por positivo e depois por query. Usa a mesma
         máscara de falso negativo do `inbatch`, medida contra o documento original.
+        Com `origin_only` (controle do AnInter): só o original é positivo; as emendas que contêm o original
+        da query saem da perda dela (nem positivo, nem negativo). Lote, documentos codificados e custo por
+        passo são os mesmos; as emendas das outras queries continuam como negativos.
 
 Embeddings chegam normalizados (L2), então s = cosseno.
 """
@@ -31,6 +34,7 @@ class LossConfig:
     temperature: float = 0.02
     fn_margin: float = 0.1           # máscara de falso negativo (inbatch)
     qq_dd: bool = False              # termos q–q e d–d no denominador (inbatch)
+    origin_only: bool = False        # multipos: só o original é positivo (controle do AnInter)
     mrl_dims: list[int] = field(default_factory=list)
 
     @classmethod
@@ -109,6 +113,9 @@ def multipos_loss(q, d, pos_mask, origin, cfg: LossConfig) -> torch.Tensor:
     with torch.no_grad():
         s_origin = s[torch.arange(b, device=q.device), origin].unsqueeze(1)
         neg_mask = ~pos_mask & ~(s > s_origin + cfg.fn_margin)   # fora: positivos e prováveis falsos negativos
+        if cfg.origin_only:  # controle: as emendas da própria query não entram como positivo
+            pos_mask = torch.zeros_like(pos_mask)
+            pos_mask[torch.arange(b, device=q.device), origin] = True
     logits = s / cfg.temperature
     neg_lse = torch.logsumexp(logits.masked_fill(~neg_mask, NEG_INF), dim=1, keepdim=True)
     per = torch.logaddexp(logits, neg_lse) - logits               # −log softmax do positivo contra os negativos

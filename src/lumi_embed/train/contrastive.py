@@ -210,12 +210,19 @@ class TrainLock:
     def __init__(self, out: Path, poll: float = 20.0, wait_max: float = 60 * 60):
         self.file, self.handoff = out / "train.lock", out / "handoff"
         self.me = f"{socket.gethostname()}:{os.getpid()}:{time.time():.3f}"
+        self.tmp = out / f"train.lock.{os.getpid()}.{id(self)}.tmp"
         self.poll, self.wait_max = poll, wait_max
 
     def holder(self) -> dict | None:
-        try:
-            h = json.loads(self.file.read_text())
-        except (OSError, ValueError):
+        for _ in range(5):  # o outro job pode estar trocando o arquivo neste instante: tenta de novo
+            try:
+                h = json.loads(self.file.read_text())
+                break
+            except FileNotFoundError:
+                return None
+            except (OSError, ValueError):
+                time.sleep(0.1)
+        else:
             return None
         return h if time.time() - float(h.get("t", 0)) < self.STALE else None
 
@@ -236,7 +243,16 @@ class TrainLock:
         self.beat()
 
     def beat(self) -> None:
-        self.file.write_text(json.dumps({"who": self.me, "t": time.time()}))
+        """Grava num temporário e troca de uma vez: quem lê nunca vê o arquivo pela metade (e acharia o lock
+        livre). Se a troca falhar (Windows, com o arquivo aberto por quem lê), o próximo passo tenta de novo."""
+        self.tmp.write_text(json.dumps({"who": self.me, "t": time.time()}))
+        for _ in range(5):
+            try:
+                os.replace(self.tmp, self.file)
+                return
+            except PermissionError:
+                time.sleep(0.05)
+        self.tmp.unlink(missing_ok=True)
 
     def handoff_requested(self) -> bool:
         try:

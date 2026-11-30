@@ -84,6 +84,28 @@ def test_multipos_loss_matches_manual_and_masks_false_negatives():
     assert strict < loose
 
 
+def test_multipos_control_keeps_only_the_original_and_drops_own_splices():
+    from lumi_embed.train.losses import multipos_loss
+
+    q, d = _unit(2), _unit(5, seed=4)
+    mask = torch.tensor([[1, 1, 0, 0, 0], [0, 0, 1, 1, 0]], dtype=torch.bool)   # emendas: d1 (q0), d3 (q1)
+    origin = torch.tensor([0, 2])
+    cfg = LossConfig(mode="multipos", temperature=0.05, fn_margin=10.0, origin_only=True)
+    got = multipos_loss(q, d, mask, origin, cfg)
+    per_q = []
+    for i in range(2):   # InfoNCE comum: o original contra os documentos que não contêm o original da query
+        neg = [j for j in range(5) if not mask[i, j]]
+        logits = torch.tensor([float(q[i] @ d[origin[i]])] + [float(q[i] @ d[n]) for n in neg]) / 0.05
+        per_q.append(-torch.log_softmax(logits, 0)[0])
+    assert torch.allclose(got, torch.stack(per_q).mean(), atol=1e-5)
+    full = multipos_loss(q, d, mask, origin, LossConfig(mode="multipos", temperature=0.05, fn_margin=10.0))
+    assert not torch.allclose(got, full)
+    # a emenda da própria query não recebe gradiente; a da outra query (negativo) recebe
+    dg = d.clone().requires_grad_(True)
+    multipos_loss(q[:1], dg, mask[:1], origin[:1], cfg).backward()
+    assert dg.grad[1].abs().sum() == 0 and dg.grad[3].abs().sum() > 0
+
+
 def test_multipos_batch_marks_every_document_with_the_original():
     # Uma emenda é positiva para todas as queries cujo original ela contém, e negativa para as outras.
     import random

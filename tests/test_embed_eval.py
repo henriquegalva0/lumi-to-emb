@@ -121,6 +121,30 @@ def test_anint_gate_picks_the_stage_by_dev_and_applies_the_criterion(tmp_path, m
     results(lambda i: -0.02)                                # perda clara no MTEB-BR: reprova
     sec = rep.build_report({}).split("## Estágio AnInter")[1].split("\n## ")[0]
     assert "**Reprovado:**" in sec and "**não**" in sec
+    assert "## AnInter contra o controle" not in rep.build_report({})   # controle ainda não treinado
+
+    # Controle: etapa também pelo dev; o ganho é do método se o AnInter superar o controle nos dois longos
+    for c, dev in (("C4-ctrl-a", 0.89), ("C4-ctrl-b", 0.87)):
+        (tmp_path / "checkpoints" / c).mkdir(parents=True)
+        (tmp_path / "checkpoints" / c / "summary.json").write_text(json.dumps({"dev": {"mean_ndcg@10": dev}}))
+    sec = rep.build_report({}).split("## AnInter contra o controle")[1].split("\n## ")[0]
+    assert "C4-ctrl-a (controle)" in sec and "C4-ctrl-b 0.8700" in sec and "Faltam resultados" in sec
+
+    def ctrl_results(le, ml):
+        for t in rep.MTEB_BR_TASKS:
+            _write_result(cache, "lumi-embed/C4-ctrl-a", t, 0.62)
+        for t in ("LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"):
+            _write_result(cache, "lumi-embed/C4-ctrl-a", t, le)
+        _write_result(cache, f"lumi-embed/C4-ctrl-a-{rep.LONG_TAG}", "MultiLongDocRetrieval", ml)
+
+    ctrl_results(0.60, 0.78)
+    sec = rep.build_report({}).split("## AnInter contra o controle")[1].split("\n## ")[0]
+    assert "| LongEmbed | 65.00 | 60.00 | 57.00 | +5.00 |" in sec and "| MLDR-pt, 8k tokens | 80.00 | 78.00 | 75.68 | +2.00 |" in sec
+    assert "**O ganho no contexto longo vem do método:**" in sec
+    assert (tmp_path / "results" / "embed" / "tables" / "anint_control.csv").exists()
+    ctrl_results(0.66, 0.78)                                # o controle supera no LongEmbed
+    sec = rep.build_report({}).split("## AnInter contra o controle")[1].split("\n## ")[0]
+    assert "**O ganho no contexto longo não é do método:**" in sec and "| -1.00 |" in sec
 
     rel = tmp_path / "checkpoints" / "lumi-emb-long"        # promovido sem merge
     rel.mkdir(parents=True)

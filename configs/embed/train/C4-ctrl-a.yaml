@@ -1,0 +1,6 @@
+# Controle do AnInter, etapa a: mesmos dados, lotes, passos, documentos codificados e escolha do passo no dev
+# do C4-anint-a. Só muda a perda: o original é o único positivo, e as emendas que o contêm saem da perda da
+# query (as das outras queries seguem como negativos). Mede quanto do ganho vem do treino anti-interferência
+# e quanto vem de treinar mais o C3-long com esses pares e o replay do S2.
+inherit: C4-anint-a.yaml
+loss: {origin_only: true}

@@ -30,8 +30,8 @@ from .stats import bootstrap_mean, load_scores, paired_bootstrap
 log = logging.getLogger("lumi_embed.report")
 
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
-               "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "C4-anint-bq", "B2a", "B2f", "M-C", "M-B",
-               "M-L", "M-L2", "lumi-emb", "lumi-emb-long"]
+               "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "C4-anint-bq", "C4-ctrl-a", "C4-ctrl-b",
+               "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb", "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
 LONG_MAX = 8192                            # maior comprimento do currículo do estágio longo (train/_long.yaml)
@@ -231,14 +231,35 @@ def release_info(name: str = "lumi-emb") -> dict:
 # antes do treino.
 ANINT = ["C4-anint-a", "C4-anint-b", "C4-anint-bq"]
 GATE_REF = "C3-long"
+# Controle do AnInter (DECISIONS.md): mesmos dados, lotes e passos; só o original é positivo.
+CONTROL = ["C4-ctrl-a", "C4-ctrl-b"]
 
 
-def anint_choice() -> tuple[str | None, dict[str, float]]:
-    """Etapa do AnInter com a maior média no dev (o modelo exportado já é o do melhor passo); no empate, a
-    anterior. Devolve também as médias, para o relatório."""
-    devs = {c: (dev_info(c).get("dev") or {}).get("mean_ndcg@10") for c in ANINT}
+def anint_choice(ids: list[str] = ANINT) -> tuple[str | None, dict[str, float]]:
+    """Etapa com a maior média no dev (o modelo exportado já é o do melhor passo); no empate, a anterior.
+    Devolve também as médias, para o relatório. Vale para o AnInter e para o controle."""
+    devs = {c: (dev_info(c).get("dev") or {}).get("mean_ndcg@10") for c in ids}
     devs = {c: v for c, v in devs.items() if v is not None}
-    return (max(devs, key=lambda c: (devs[c], -ANINT.index(c))) if devs else None), devs
+    return (max(devs, key=lambda c: (devs[c], -ids.index(c))) if devs else None), devs
+
+
+def control_rows(S: dict, lv: dict, xmean, cand: str, ctrl: str,
+                 ref: str = GATE_REF) -> tuple[list[list], bool | None]:
+    """AnInter contra o controle (cada um na etapa escolhida pelo dev), com o C3-long de referência. O ganho
+    no contexto longo é do método se o AnInter superar o controle no LongEmbed e no MLDR-pt em 8k. O MTEB-BR
+    entra como Δ pareado, sem exigência. None = falta resultado para decidir."""
+    le = [xmean(c, "longembed") for c in (cand, ctrl, ref)]
+    ml = [lv.get(c, (None, None))[1] for c in (cand, ctrl, ref)]
+    br = [_mean(S.get(c, {}), MTEB_BR_TASKS) for c in (cand, ctrl, ref)]
+    r = _paired(S.get(cand, {}), S.get(ctrl, {}))
+
+    def diff(v):
+        return "—" if None in v[:2] else f"{(v[0] - v[1]) * 100:+.2f}"
+
+    rows = [["LongEmbed", *map(_pct, le), diff(le)], ["MLDR-pt, 8k tokens", *map(_pct, ml), diff(ml)],
+            ["MTEB-BR Mean22", *map(_pct, br), f"{_delta(r)} (p = {_p(r)})" if r.get("n") else "—"]]
+    checks = [None if None in le[:2] else le[0] > le[1], None if None in ml[:2] else ml[0] > ml[1]]
+    return rows, (None if None in checks else all(checks))
 
 
 def release_gate(S: dict, lv: dict, xmean, cand: str, ref: str = GATE_REF) -> tuple[list[list], bool | None]:
@@ -289,7 +310,7 @@ def main_ref(S: dict) -> str:
 def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
-    for c in ["lumi-emb", "C3-long", *ANINT, "M-L", "lumi-emb-long"] + list(baselines):
+    for c in ["lumi-emb", "C3-long", *ANINT, *CONTROL, "M-L", "lumi-emb-long"] + list(baselines):
         long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
@@ -565,7 +586,7 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, "M-L", "lumi-emb-long")] \
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, *CONTROL, "M-L", "lumi-emb-long")] \
         + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:
@@ -586,6 +607,20 @@ def build_report(ecfg: dict) -> str:
                 True: f"**Aprovado:** o {cand} pode substituir o {GATE_REF} como lumi-emb-long.",
                 False: f"**Reprovado:** o lumi-emb-long continua o {GATE_REF}; o {cand} fica como ablação."}[verdict],
                ""]
+        ctrl, ctrl_devs = anint_choice(CONTROL)
+        if ctrl:
+            hk = ["Tarefa", f"{cand} (AnInter)", f"{ctrl} (controle)", GATE_REF, "AnInter − controle"]
+            rk, own = control_rows(S, long_values(S, baselines), xmean, cand, ctrl)
+            _write_csv(tables / "anint_control.csv", hk, rk)
+            md += ["## AnInter contra o controle (mesmos dados e custo, sem emendas como positivo)\n",
+                   "Cada lado na etapa escolhida pelo dev (média no dev do controle: "
+                   + ", ".join(f"{c} {v:.4f}" for c, v in ctrl_devs.items())
+                   + "). A leitura foi fixada antes do treino do controle (DECISIONS.md).\n", _table(hk, rk), "",
+                   {None: "Faltam resultados para decidir.",
+                    True: "**O ganho no contexto longo vem do método:** o AnInter supera o controle no LongEmbed "
+                          "e no MLDR-pt em 8k.",
+                    False: "**O ganho no contexto longo não é do método:** o controle empata ou supera o AnInter "
+                           "no LongEmbed ou no MLDR-pt em 8k."}[own], ""]
 
     # Sensibilidade à contaminação (auditoria posterior)
     hc, rc, flagged = contamination_rows(S, measured)

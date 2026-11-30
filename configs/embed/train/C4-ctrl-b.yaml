@@ -1,0 +1,5 @@
+# Controle do AnInter, etapa b: espelha o C4-anint-b (k = 6..10, 21 positivos, 3 épocas), a partir do
+# controle da etapa a, com a mesma perda do controle.
+inherit: C4-anint-b.yaml
+init: ckpt:C4-ctrl-a
+loss: {origin_only: true}
