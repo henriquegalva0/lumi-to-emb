@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import heapq
 import json
+import logging
 import math
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -22,6 +23,8 @@ import torch
 
 from ..modeling.embedder import format_query
 
+log = logging.getLogger("lumi_embed.dev")
+
 DISTRACTORS_FILE = "dev_distractors.jsonl"
 DISTRACTORS_PER_TASK = {"retrieval": 20000, "sts": 5000, "bitext": 5000}
 # Dev longo (sets/long/dev.jsonl): tarefa própria, documentos codificados com até LONG_MAX_LENGTH tokens
@@ -30,6 +33,13 @@ LONG_TASK = "retrieval_long"
 LONG_MAX_LENGTH = 8192
 LONG_DISTRACTORS = 1000
 LONG_DISTRACTORS_FILE = "dev_distractors_long.jsonl"
+# Dev de agulha (sets/needle/dev.jsonl, data/needle.py): uma tarefa por comprimento (needle_2k, ...), com os
+# concorrentes no próprio arquivo; documentos codificados com até LONG_MAX_LENGTH tokens, como o longo.
+NEEDLE_PREFIX = "needle_"
+
+
+def is_long_task(task: str) -> bool:
+    return task == LONG_TASK or task.startswith(NEEDLE_PREFIX)
 
 
 @dataclass
@@ -177,7 +187,7 @@ def dev_eval(model, rows: "list[dict] | DevSet", batch_size: int = 64, k: int = 
         else:
             doc_inputs = docs
         q = model.encode(queries, batch_size=batch_size)
-        if task == LONG_TASK:  # documentos de até 8k tokens, iguais para todos os modelos comparados
+        if is_long_task(task):  # documentos de até 8k tokens, iguais para todos os modelos comparados
             d = model.encode(doc_inputs, batch_size=max(1, batch_size // 16), max_length=LONG_MAX_LENGTH)
         else:
             d = model.encode(doc_inputs, batch_size=batch_size)
@@ -206,3 +216,25 @@ def borda(results: dict[str, dict], metric: str = "ndcg@10") -> dict[str, int]:
             votes[n] += sum(1.0 for m in names if vals[n] > vals[m]) + 0.5 * sum(
                 1.0 for m in names if m != n and vals[n] == vals[m])
     return {n: round(v, 1) for n, v in votes.items()}
+
+
+def run_dev_check(ckpts: list[str], sets: list[str], tag: str | None = None) -> dict[str, dict]:
+    """Avalia checkpoints prontos num dev, sem treino nem merge (ex.: validar um dev novo antes de usá-lo
+    para escolher modelos). Grava results/embed/dev/<tag>/<ckpt>.json; o tag padrão vem das pastas dos
+    conjuntos (sets/needle/dev.jsonl → needle). Leitura na sessão de login: jobs/embed/dev_scores.py."""
+    from ..modeling.embedder import LumiEmbedder
+    from ..utils import ckpt_dir, data_dir, results_dir, write_json
+
+    tag = tag or "+".join(Path(s).parent.name for s in sets)
+    rows = load_dev_set([data_dir(s) for s in sets])
+    out = {}
+    for c in ckpts:
+        path = ckpt_dir(c) / "model"
+        m = LumiEmbedder.from_pretrained(str(path), device="cuda" if torch.cuda.is_available() else "cpu")
+        out[c] = dev_eval(m, rows)
+        write_json(results_dir("dev", tag, f"{c}.json"), {"ckpt": c, "sets": list(sets), **out[c]})
+        log.info("dev %s (%s): %s", c, tag, {t: v["ndcg@10"] for t, v in out[c]["tasks"].items()})
+        del m
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+    return out

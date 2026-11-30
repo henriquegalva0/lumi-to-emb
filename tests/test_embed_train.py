@@ -405,6 +405,45 @@ def test_merge_fails_early_without_disk_space(tiny_dir, tmp_path, monkeypatch):
     assert not ckpt_dir("M-X-avg").exists() and not ckpt_dir("M-X").exists()
 
 
+def test_needle_dev_is_encoded_as_long_and_dev_check_writes_results(tiny_dir, tmp_path, monkeypatch):
+    # Tarefas de agulha (needle_*) são codificadas com até 8k tokens, como o retrieval_long. O comando `dev`
+    # avalia checkpoints prontos e grava results/embed/dev/<tag>/<ckpt>.json, lido por jobs/embed/dev_scores.py.
+    import os
+    import shutil
+    import subprocess
+    import sys
+
+    from lumi_embed.data.needle import LENGTHS, PREFIX
+    from lumi_embed.eval import dev as devmod
+    from lumi_embed.utils import ckpt_dir
+
+    assert PREFIX == devmod.NEEDLE_PREFIX and all(devmod.is_long_task(t) for t in LENGTHS)
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    rows = [{"task": t, "query": f"pergunta {i}", "positive": f"fundo comum. agulha número {i}. fundo comum.",
+             "negatives": [{"text": "fundo comum. fundo comum."}]} for t in ("needle_2k", "needle_8k") for i in range(3)]
+    sets = tmp_path / "data/embed/sets/needle"
+    sets.mkdir(parents=True)
+    (sets / "dev.jsonl").write_text("\n".join(json.dumps(r) for r in rows) + "\n")
+    base = LumiEmbedder.from_pretrained(str(tiny_dir), dtype=torch.float32, use_hub_kernels=False)
+    save_embedder(base, ckpt_dir("A") / "model", meta={"seed": 0}, dtype=torch.float32)
+    seen = []
+    enc = LumiEmbedder.encode
+    monkeypatch.setattr(LumiEmbedder, "encode", lambda self, texts, **kw: (seen.append(kw.get("max_length")),
+                                                                          enc(self, texts, **kw))[1])
+    out = devmod.run_dev_check(["A"], ["sets/needle/dev.jsonl"])
+    assert out["A"]["tasks"]["needle_2k"]["pool"] == 4 and devmod.LONG_MAX_LENGTH in seen
+    saved = json.loads((tmp_path / "results/embed/dev/needle/A.json").read_text())
+    assert saved["ckpt"] == "A" and set(saved["tasks"]) == {"needle_2k", "needle_8k"}
+
+    repo = Path(__file__).resolve().parents[1]
+    (tmp_path / "jobs/embed").mkdir(parents=True)
+    shutil.copy(repo / "jobs/embed/dev_scores.py", tmp_path / "jobs/embed/dev_scores.py")
+    shown = subprocess.run([sys.executable, str(tmp_path / "jobs/embed/dev_scores.py")], capture_output=True,
+                           text=True, encoding="utf-8", check=True,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8"}).stdout
+    assert "needle_2k (n=3, pool=4)" in shown and shown.count("\n   A ") == 2   # nDCG@10 e R@10
+
+
 def test_merge_wins_breaks_mean_ties_with_borda():
     # Regra da release: média no dev; no empate, o Borda (como dentro de cada grupo); empate nos dois: o merge.
     from lumi_embed.merge.run import merge_wins

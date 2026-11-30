@@ -3,6 +3,7 @@
 
 import json
 import random
+import re
 
 import numpy as np
 import pytest
@@ -203,11 +204,13 @@ def test_mix_only_long_adds_replay_without_touching_other_sets(data_cfg, tmp_pat
         {"sets": {"S2/train": {"hits": [{"id": i, "field": "positive", "tasks": ["Quati"]} for i in s2_ids[:50]]}}}))
     cfg["mix"]["long"] = {"replay_s2": 0.3}
     from lumi_embed.eval import dev as devmod
-    assert set(mixmod.DISTRACTOR_CACHES) == {devmod.DISTRACTORS_FILE, devmod.LONG_DISTRACTORS_FILE}
-    for fname in mixmod.DISTRACTOR_CACHES:  # caches de um dev anterior
+    assert set(mixmod.DISTRACTOR_CACHES) == {devmod.DISTRACTORS_FILE, devmod.LONG_DISTRACTORS_FILE, "needle/dev.jsonl"}
+    for fname in mixmod.DISTRACTOR_CACHES:  # caches e dev de agulha de um dev anterior
+        (sets / fname).parent.mkdir(parents=True, exist_ok=True)
         (sets / fname).write_text('{"task": "x", "text": "y"}\n')
     man = mixmod.run_mix(cfg, only=["long"])
     assert (sets / devmod.DISTRACTORS_FILE).exists() and not (sets / devmod.LONG_DISTRACTORS_FILE).exists()
+    assert not (sets / "needle/dev.jsonl").exists()            # sai do dev longo: precisa ser refeito
     assert {n: (sets / n / "train.jsonl").read_text() for n in before} == before
     long_rows = [json.loads(x) for x in (sets / "long/train.jsonl").read_text().splitlines()]
     replay = [r for r in long_rows if not r["source"].get("long")]
@@ -215,6 +218,60 @@ def test_mix_only_long_adds_replay_without_touching_other_sets(data_cfg, tmp_pat
     assert man["sets"]["long"]["replay_s2"] == len(replay) == round(n_long * 0.3 / 0.7)
     assert not {r["id"] for r in replay} & set(s2_ids[:50]) and {r["id"] for r in replay} <= set(s2_ids)
     assert json.loads((sets / "manifest.json").read_text())["sets"]["S2-real"]["train"] > 0
+
+
+class _WordTok:
+    """Tokenizer de mentira: um token por palavra ou quebra de linha (decodificar e codificar de novo dá o mesmo)."""
+
+    def encode(self, text, add_special_tokens=False):
+        return re.findall(r"\n|[^\s]+", text)
+
+    def decode(self, ids):
+        out = ""
+        for t in ids:
+            out += t if t == "\n" else (" " if out and not out.endswith("\n") else "") + t
+        return out
+
+
+def test_needle_dev_hides_dev_positives_in_shared_long_backgrounds(monkeypatch):
+    # Dev de agulha: cada positivo de retrieval em PT do dev curto entra num fundo feito de documentos do dev
+    # longo; os documentos do mesmo comprimento dividem os fundos, e o fundo sem agulha é o negativo.
+    from lumi_embed.data import needle as nd
+
+    monkeypatch.setattr(nd, "LENGTHS", {"needle_2k": 200, "needle_4k": 400, "needle_8k": 800})
+    s2 = [{"id": f"r{i}", "task": "retrieval", "query": f"pergunta {i}", "instruction": "Dada uma pergunta",
+           "positive": " ".join([f"agulha{i}"] * 45) + ".", "source": {"dataset": "wikipedia_pt"}} for i in range(12)]
+    s2 += [{"id": "en", "task": "retrieval", "lang": "en", "query": "q", "positive": "x " * 60,
+            "source": {"dataset": "gooaq"}},
+           {"id": "sts", "task": "sts", "query": "q", "positive": "y " * 60, "source": {"gen": "g"}},
+           {"id": "curto", "task": "retrieval", "query": "q", "positive": "curto.", "source": {"dataset": "wikipedia_pt"}}]
+    long_dev = [{"positive": " ".join(f"fundo{k}p{i}." if i % 12 == 11 else f"fundo{k}p{i}" for i in range(300))}
+                for k in range(9)]
+    tok = _WordTok()
+    rows = nd.build_needle_dev(tok, s2, long_dev, n_needles=12, n_backgrounds=3)
+    assert len(rows) == 36 and {r["task"] for r in rows} == set(nd.LENGTHS)
+    needle = {r["id"]: r["positive"] for r in s2}
+    for r in rows:
+        length = nd.LENGTHS[r["task"]]
+        assert needle[r["source"]["needle_of"]] in r["positive"] and r["instruction"] == "Dada uma pergunta"
+        assert len(tok.encode(r["positive"])) <= length - nd.MARGIN
+        bare = r["negatives"][0]["text"]
+        assert "agulha" not in bare and len(tok.encode(bare)) <= length - nd.MARGIN
+        assert r["source"]["depth"] == 0 or bare.split()[0] == r["positive"].split()[0]   # o mesmo fundo
+    assert {r["source"]["needle_of"] for r in rows} == {f"r{i}" for i in range(12)}     # sem en, sts e curtos
+    per_bg: dict = {}
+    for r in rows:
+        per_bg.setdefault((r["task"], r["source"]["background"]), []).append(r)
+    assert sorted(len(v) for v in per_bg.values()) == [4] * 9                         # 12 agulhas, 3 fundos
+    depth: dict = {}
+    for r in rows:
+        depth.setdefault(r["source"]["needle_of"], []).append(r["source"]["depth"])
+    assert all(max(d) - min(d) <= 0.1 for d in depth.values())                        # mesma profundidade
+    assert nd.build_needle_dev(tok, s2, long_dev, n_needles=12, n_backgrounds=3) == rows   # determinístico
+    with pytest.raises(Exception, match="agulhas possíveis"):
+        nd.build_needle_dev(tok, s2, long_dev, n_needles=13, n_backgrounds=3)
+    with pytest.raises(Exception, match="não bastam"):
+        nd.build_needle_dev(tok, s2, long_dev, n_needles=12, n_backgrounds=4)
 
 
 def test_mmarco_samples_only_queries_with_triples(data_cfg, tmp_path, monkeypatch):

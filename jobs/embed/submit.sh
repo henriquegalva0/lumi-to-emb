@@ -32,6 +32,7 @@ case "$STEP" in
   sources)                 profile=cpu; hours=8; mem=64g ;;
   decontam|audit)          profile=cpu; hours=8; mem=64g ;;
   mix|report)              profile=cpu; hours=2; mem=32g ;;
+  needle)                  profile=cpu; hours=1; mem=16g ;;   # só o tokenizer; lê os dois devs
   publish|card)            profile=cpu; hours=3; mem=16g; cpus=2 ;;
   hubcheck)                profile=cpu; hours=2; mem=48g ;;   # classe menor; baixa ~7 GB do Hub
   check|export-base|verify) hours=2 ;;
@@ -40,6 +41,7 @@ case "$STEP" in
   train-eval)              hours=16 ;;   # treino (~4 h na B200 por estágio) + avaliação
   eval)                    hours=12; mem=32g ;;   # pico medido no MTEB-BR/PT: 7,4 GB
   merge)                   hours=6; mem=64g ;;    # M-C: ram pico 31,7 GB (cache dos safetensors)
+  dev)                     hours=4; mem=32g ;;    # um modelo por vez; ~10 min por modelo no dev longo
 esac
 # Suítes grandes: o MTEB eng v2 inclui o MindSmallReranking (2,36 milhões de queries; só carregá-lo
 # usou ~31 GB de RAM no decontam, e os embeddings somam ~30 GB em float32). Mais RAM e tempo.

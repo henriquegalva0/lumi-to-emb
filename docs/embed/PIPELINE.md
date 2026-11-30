@@ -45,6 +45,8 @@ setup → check → eval R0/R0e (referência zero-shot)
 | 16a | `mix --only long` | não | Só o conjunto do estágio longo: exemplos longos + 30 % de replay curto do S2 (sem os acusados pela auditoria); S1/S2 ficam intactos | `data/embed/sets/long/` |
 | 16b | `train C3-long` | sim | Estágio longo (pipeline principal): parte do `lumi-emb`, currículo 2k → 4k → 8k, dev curto + longo | `checkpoints/C3-long/` |
 | 16c | `merge M-L` | sim | Grade entre o C3-long e o lumi-emb, escolhida no dev curto + longo | `checkpoints/M-L/` |
+| 16d | `needle` | não | Dev de agulha em PT-BR: positivos de retrieval do dev curto escondidos em fundos feitos do dev longo, em 2k, 4k e 8k tokens (nada gerado, nada do treino) | `data/embed/sets/needle/` |
+| 16e | `dev <ID> [<ID> ...] --set sets/needle/dev.jsonl` | sim | Avalia checkpoints prontos num dev, sem treino nem merge; leitura com `python3 jobs/embed/dev_scores.py needle` | `results/embed/dev/<tag>/` |
 | 17 | `verify <ID>` | sim | T1–T4 em qualquer checkpoint (obrigatório antes de publicar) | `checkpoints/<ID>/verify.json` |
 | 17b | `train-eval <ID>[,<ID>...] <suítes>` | sim | Treina os IDs em ordem e avalia o último, num job só (ablações na fila, sem acompanhamento) | `checkpoints/<ID>/`, `results/embed/mteb/` |
 | 18 | `eval <ID> smoke mteb_br mteb_pt` (+ `longembed eng_v2 mldr_pt_long` nos finalistas; `mmteb` opcional) | sim | Avaliação. A `mldr_pt_long` avalia o MLDR em português com documentos de até 8k tokens, num cache separado | `results/embed/mteb/` |

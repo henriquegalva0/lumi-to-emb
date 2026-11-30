@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("data", help="pipeline de dados")
-    p.add_argument("step", choices=["sources", "synth", "decontam", "audit", "mine", "mix"])
+    p.add_argument("step", choices=["sources", "synth", "decontam", "audit", "mine", "mix", "needle"])
     p.add_argument("--only", default=None, help="sources/mix: lista separada por vírgulas (mix: conjuntos a gravar)")
     p.add_argument("--generator", default=None, help="synth: chave do gerador (configs/embed/data.yaml)")
 
@@ -40,6 +40,11 @@ def main(argv: list[str] | None = None) -> int:
 
     p = sub.add_parser("merge", help="grade de merges e escolha no dev (configs/embed/merge/<ID>.yaml)")
     p.add_argument("name")
+
+    p = sub.add_parser("dev", help="avalia checkpoints prontos num dev, sem treino nem merge")
+    p.add_argument("ckpts", nargs="+")
+    p.add_argument("--set", action="append", required=True, help="ex.: sets/needle/dev.jsonl (repetível)")
+    p.add_argument("--tag", default=None, help="pasta em results/embed/dev (padrão: nome dos conjuntos)")
 
     p = sub.add_parser("eval", help="avalia um checkpoint nas suítes do mteb")
     p.add_argument("ckpt")
@@ -59,7 +64,8 @@ def main(argv: list[str] | None = None) -> int:
 
     args = ap.parse_args(argv)
     ts = time.strftime("%Y%m%d-%H%M%S")
-    tag = getattr(args, "ckpt", None) or getattr(args, "name", None) or getattr(args, "step", None) or ""
+    tag = (getattr(args, "ckpt", None) or getattr(args, "name", None) or getattr(args, "step", None)
+           or "_".join(getattr(args, "ckpts", None) or []) or "")
     setup_logging(wpath("logs", "embed", f"{args.cmd}_{tag}_{ts}.log".replace("/", "_")))
     try:
         if args.cmd == "data":
@@ -90,6 +96,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .data.mix import run_mix
 
                 run_mix(cfg, args.only.split(",") if args.only else None)
+            elif args.step == "needle":
+                from .data.needle import run_needle_dev
+
+                run_needle_dev(cfg)
         elif args.cmd == "export-base":
             from .verify import export_base
 
@@ -120,6 +130,10 @@ def main(argv: list[str] | None = None) -> int:
             from .merge.run import run_merge_grid
 
             run_merge_grid(load_config(f"merge/{args.name}.yaml"))
+        elif args.cmd == "dev":
+            from .eval.dev import run_dev_check
+
+            run_dev_check(args.ckpts, args.set, args.tag)
         elif args.cmd == "eval":
             from .eval.run import evaluate_checkpoint
 

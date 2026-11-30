@@ -11,10 +11,12 @@
 #   audit                        confere os conjuntos montados contra o índice     (CPU)
 #   mine                         teacher + negativos difíceis                       (GPU, vLLM)
 #   mix [--only long]            conjuntos S1, S2, ablações, R1, S-long e dev       (CPU)
+#   needle                       dev de agulha em PT-BR (sets/needle), a partir dos devs (CPU)
 #   export-base                  R0 = lumi-4b sem treino, como embedder
 #   verify ID                    T1–T4 num checkpoint                               (GPU)
 #   train ID [--max-minutes N]   treina configs/embed/train/ID.yaml                 (GPU)
 #   merge NOME                   grade de merges + escolha no dev (M-C, M-B)        (GPU)
+#   dev ID [ID ...] --set CONJ   avalia checkpoints prontos num dev, sem treino (GPU)
 #   eval ID SUÍTE [SUÍTE ...]    mteb: smoke, mteb_br, mteb_pt, longembed, eng_v2, mmteb
 #   train-eval ID[,ID...] SUÍTE [...]  treina os IDs em ordem e avalia o último, num job só (GPU)
 #   baseline HF_ID SUÍTE [...]   avalia um modelo de comparação (Tabela 14)
@@ -122,8 +124,10 @@ main() {
     audit)       embed_env; run data audit ;;
     mine)        vllm_env || die "vLLM não encontrado: rode este comando na imagem vllm/vllm-openai:v0.29.0."; gpu_banner; run data mine ;;
     mix)         embed_env; run data mix "$@" ;;
+    needle)      embed_env; run data needle ;;
     export-base) embed_env; run export-base ;;
     verify)      embed_env; gpu_banner; run verify "$@" ;;
+    dev)         embed_env; gpu_banner; run dev "$@" ;;
     train)       embed_env; gpu_banner; run train "$@" ;;
     merge)       embed_env; gpu_banner; run merge "$@" ;;
     eval)        embed_env; gpu_banner; id="$1"; shift; args=(); for s in "$@"; do args+=(--suite "$s"); done

@@ -29,7 +29,9 @@ from ..utils import EmbedError, data_dir, iter_jsonl, results_dir, write_json
 log = logging.getLogger("lumi_embed.mix")
 # Caches dos distratores do dev (eval/dev.py) e os conjuntos de onde saem: regravar um desses conjuntos
 # apaga o cache, senão o dev novo seria avaliado com distratores do antigo (que podem conter positivos dele).
-DISTRACTOR_CACHES = {"dev_distractors.jsonl": ("S1", "S2"), "dev_distractors_long.jsonl": ("long",)}
+# O dev de agulha (data/needle.py) sai do dev curto e do longo: também é apagado e precisa ser refeito.
+DISTRACTOR_CACHES = {"dev_distractors.jsonl": ("S1", "S2"), "dev_distractors_long.jsonl": ("long",),
+                     "needle/dev.jsonl": ("S1", "S2", "long")}
 
 REAL = ("natural", "mmarco", "en_bitext", "labeled_pt")
 SYNTH = ("synth_retrieval", "synth_other")

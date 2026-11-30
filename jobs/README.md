@@ -108,8 +108,8 @@ chama `sauron submit`. Os perfis:
 
 | Perfil | `vram` | Classe | Etapas |
 |---|---|---|---|
-| GPU | 160 | B200 (~179 GB da cota) | `check`, `synth`, `mine`, `train`, `merge`, `eval`, `baseline`, `verify`, `export-base` |
-| CPU | 20 | a menor classe (~89 GB da cota) | `setup`, `selftest`, `sources`, `decontam`, `mix`, `report`, `publish`, `card`, `diagnose` |
+| GPU | 160 | B200 (~179 GB da cota) | `check`, `synth`, `mine`, `train`, `merge`, `dev`, `eval`, `baseline`, `verify`, `export-base` |
+| CPU | 20 | a menor classe (~89 GB da cota) | `setup`, `selftest`, `sources`, `decontam`, `mix`, `needle`, `report`, `publish`, `card`, `diagnose` |
 
 Com 268 GB de cota, **um job de cada perfil cabe ao mesmo tempo**. Para rodar uma avaliação (inferência) na classe menor enquanto a B200 treina ou sintetiza, force o perfil:
 

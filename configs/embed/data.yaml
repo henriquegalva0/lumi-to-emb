@@ -200,3 +200,9 @@ mix:                                # Tabela 3 do plano
                   en_bitext: 0.10}
   r1_input: clean/mmarco_pt.jsonl
   r1_negatives: 63
+
+# Dev de agulha (data/needle.py): positivos de retrieval em PT do S2/dev escondidos em fundos feitos de
+# documentos do long/dev, em 2k, 4k e 8k tokens. Cada fundo recebe n_needles / n_backgrounds agulhas.
+needle:
+  n_needles: 300
+  n_backgrounds: 10
