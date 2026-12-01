@@ -35,6 +35,9 @@ def _clean_config(out_dir: Path) -> None:
 def write_sentence_transformers_files(out_dir: Path, spec: EmbedSpec, hidden_size: int,
                                       query_instruction: str = DEFAULT_QUERY_INSTRUCTION) -> None:
     """Arquivos do Sentence-Transformers (Transformer → Pooling → Normalize). Só para o trilho C."""
+    if spec.pooling not in ("eos", "mean"):  # chunk / multi_eos: sem equivalente no Sentence-Transformers
+        raise ValueError(f"pooling {spec.pooling} não tem equivalente no Sentence-Transformers: exportar "
+                         "exige um módulo de pooling próprio (estudo de pooling, DECISIONS.md)")
     pooling_mode = {"eos": "lasttoken", "mean": "mean"}[spec.pooling]
     modules = [
         {"idx": 0, "name": "0", "path": "", "type": "sentence_transformers.models.Transformer"},

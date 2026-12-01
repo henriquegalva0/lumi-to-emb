@@ -93,6 +93,65 @@ def test_T3_pooling_position(tiny_dir, pooling):
     assert torch.allclose(got, manual, atol=1e-5)
 
 
+LONG = ("O conselho aprovou a reforma do porto depois de dois anos de debate. " * 6
+        + "A agulha: o farol foi pintado de verde em 1932. " + "Os pescadores voltaram cedo por causa do vento. " * 6)
+
+
+@pytest.mark.parametrize("pooling", ["chunk", "multi_eos"])
+def test_segmented_pooling_keeps_short_texts_identical_to_eos(tiny_dir, pooling):
+    # Estudo de pooling: textos de até chunk_tokens tokens (com o EOS) dão exatamente o embedding do EOS.
+    eos = load(tiny_dir).encode(TEXTS, instruction="Recupere passagens")
+    seg = load(tiny_dir, pooling=pooling, chunk_tokens=512).encode(TEXTS, instruction="Recupere passagens")
+    assert torch.allclose(seg, eos, atol=1e-5)
+    long_eos = load(tiny_dir).encode([LONG], max_length=256)
+    long_seg = load(tiny_dir, pooling=pooling, chunk_tokens=16).encode([LONG], max_length=256)
+    assert F.cosine_similarity(long_eos, long_seg).item() < 0.9999   # texto longo: outro embedding
+
+
+def test_chunk_pooling_is_the_length_weighted_mean_of_block_embeddings(tiny_dir):
+    m = load(tiny_dir, pooling="chunk", chunk_tokens=16)
+    ids = m.tokenizer([LONG], truncation=True, max_length=256)["input_ids"][0]
+    segs = m._segments(ids)
+    assert len(segs) > 2 and all(len(s) <= 16 and s[-1] == ids[-1] for s in segs)
+    assert [t for s in segs for t in s[:-1]] == ids[:-1]                   # nada se perde entre os blocos
+    eos = load(tiny_dir)
+    with torch.no_grad():
+        blocks = [eos(torch.tensor([s]), torch.ones(1, len(s), dtype=torch.long))[0] for s in segs]
+    manual = F.normalize(sum(len(s) * F.normalize(b, dim=-1) for s, b in zip(segs, blocks)), dim=-1)
+    got = m.encode([LONG], max_length=256)[0]
+    assert torch.allclose(got, manual, atol=1e-5)
+    two = m.encode([LONG, TEXTS[0]], batch_size=1, max_length=256)       # lotes pequenos: mesmo resultado
+    assert torch.allclose(two[0], got, atol=1e-5)
+
+
+def test_multi_eos_pooling_averages_prefix_states(tiny_dir):
+    # Uma passada só, com EOS depois de cada bloco. Num modelo causal, o estado no 1º EOS é o embedding do
+    # 1º bloco sozinho; a média dos estados nos EOS é o embedding final.
+    m = load(tiny_dir, pooling="multi_eos", chunk_tokens=16)
+    ids = m.tokenizer([LONG], truncation=True, max_length=256)["input_ids"][0]
+    segs = m._segments(ids)
+    seq = [t for s in segs for t in s]
+    pos = [int(p) for p in torch.tensor([len(s) for s in segs]).cumsum(0) - 1]
+    with torch.no_grad():
+        h = m.hidden_states(torch.tensor([seq]), torch.ones(1, len(seq), dtype=torch.long)).last_hidden_state[0]
+        first = load(tiny_dir)(torch.tensor([segs[0]]), torch.ones(1, len(segs[0]), dtype=torch.long))[0]
+    assert torch.allclose(F.normalize(h[pos[0]], dim=-1), first, atol=1e-5)
+    manual = F.normalize(F.normalize(h[pos], dim=-1).mean(0), dim=-1)
+    assert torch.allclose(m.encode([LONG], max_length=256)[0], manual, atol=1e-5)
+    with pytest.raises(ValueError, match="só existe na inferência"):   # o forward não faz blocos
+        m(torch.tensor([seq]), torch.ones(1, len(seq), dtype=torch.long))
+
+
+def test_pooling_variant_ids_use_the_base_weights():
+    from lumi_embed.eval.names import split_variant
+
+    assert split_variant("C3-long") == ("C3-long", {})
+    assert split_variant("C3-long@chunk") == ("C3-long", {"pooling": "chunk"})
+    assert split_variant("C3-long@multi_eos1024") == ("C3-long", {"pooling": "multi_eos", "chunk_tokens": 1024})
+    assert split_variant("C3-long@mean") == ("C3-long", {"pooling": "mean"})
+    assert split_variant("M-L2-slerp@0.5") == ("M-L2-slerp@0.5", {})
+
+
 def test_T4_roundtrip_lumi_and_sentence_transformers(tiny_dir, tmp_path):
     m = load(tiny_dir)
     ref = m.encode(TEXTS)

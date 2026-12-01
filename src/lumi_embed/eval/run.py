@@ -12,7 +12,7 @@ import logging
 import time
 
 from ..utils import EmbedError, ckpt_dir, git_commit, results_dir, write_json
-from .names import MODEL_PREFIX, model_name  # noqa: F401
+from .names import MODEL_PREFIX, model_name, split_variant  # noqa: F401
 
 log = logging.getLogger("lumi_embed.eval")
 
@@ -43,7 +43,8 @@ def suite_tasks(ecfg: dict, suite: str):
 
 
 def checkpoint_path(ckpt_id: str) -> str:
-    base = "R0" if ckpt_id == "R0e" else ckpt_id  # R0e usa os pesos do R0 com echo na inferência
+    """Pasta dos pesos. R0e usa os do R0 (echo na inferência); "ID@pooling", os do ID (outro pooling)."""
+    base = "R0" if ckpt_id == "R0e" else split_variant(ckpt_id)[0]
     path = ckpt_dir(base) / "model"
     if not (path / "config.json").exists():
         raise EmbedError(f"Checkpoint {base} não encontrado em {path}.")

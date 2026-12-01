@@ -31,6 +31,7 @@ log = logging.getLogger("lumi_embed.report")
 
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
                "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "C4-anint-bq", "C4-ctrl-a", "C4-ctrl-b",
+               "C3-long@mean", "C3-long@chunk", "C3-long@chunk2048", "C3-long@multi_eos", "C3-long@multi_eos2048",
                "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb", "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
@@ -233,6 +234,49 @@ ANINT = ["C4-anint-a", "C4-anint-b", "C4-anint-bq"]
 GATE_REF = "C3-long"
 # Controle do AnInter (DECISIONS.md): mesmos dados, lotes e passos; só o original é positivo.
 CONTROL = ["C4-ctrl-a", "C4-ctrl-b"]
+# Estudo de pooling (DECISIONS.md): o C3-long com outro pooling só na inferência ("C3-long@chunk"). A variante
+# sai do dev curto + agulha (comando dev com --tag pooling); a escolhida passa pelo critério do AnInter.
+POOLING_BASE = "C3-long"
+POOLING = [f"{POOLING_BASE}@{v}" for v in ("mean", "chunk", "chunk2048", "multi_eos", "multi_eos2048")]
+POOLING_TAG = "pooling"
+SHORT_DEV, NEEDLE_DEV = ("bitext", "retrieval", "sts"), ("needle_2k", "needle_4k", "needle_8k")
+POOLING_NOTE = ("Pesos do C3-long; só muda como o embedding sai do modelo, na inferência. `chunk`: média dos "
+                "embeddings (EOS) de blocos de 512 ou 2048 tokens, pesada pelo tamanho do bloco. `multi_eos`: uma "
+                "passada só, com um EOS depois de cada bloco, e média dos estados nesses EOS (cada um resume o "
+                "texto até ali). `mean`: média de todos os tokens. No `chunk` e no `multi_eos`, textos que cabem "
+                "num bloco dão o mesmo embedding do EOS. Escolha (fixada antes de rodar): a maior média no dev de "
+                "agulha, entre as variantes que superam o EOS nele e não perdem no dev curto (média de bitext, "
+                "retrieval e STS; tolerância de 0,001).")
+
+
+def pooling_choice() -> tuple[str | None, list[list], bool]:
+    """(variante escolhida ou None, linhas da tabela do dev, dev completo). None com o dev completo = nenhuma
+    variante elegível: o pooling continua o EOS."""
+    def load(c):
+        t = _json(results_dir("dev", POOLING_TAG, f"{c}.json")).get("tasks") or {}
+        if not all(k in t for k in SHORT_DEV + NEEDLE_DEV):
+            return None
+        return [t[k]["ndcg@10"] for k in NEEDLE_DEV], sum(t[k]["ndcg@10"] for k in SHORT_DEV) / len(SHORT_DEV)
+
+    base, rows, best = load(POOLING_BASE), [], None
+    for c in [POOLING_BASE] + POOLING:
+        v = load(c)
+        if v is None:
+            continue
+        needle, short = v
+        nm = sum(needle) / len(needle)
+        if c == POOLING_BASE:
+            mark = "referência (EOS)"
+        elif base is None:
+            mark = "—"
+        else:
+            ok = nm > sum(base[0]) / len(base[0]) and short >= base[1] - 0.001
+            mark = "sim" if ok else "não"
+            if ok and (best is None or nm > best[1]):
+                best = (c, nm)
+        rows.append([f"`{c}`", f"{short:.4f}", *(f"{x:.4f}" for x in needle), f"{nm:.4f}", mark])
+    complete = base is not None and len(rows) == len(POOLING) + 1
+    return (best[0] if best else None), rows, complete
 
 
 def anint_choice(ids: list[str] = ANINT) -> tuple[str | None, dict[str, float]]:
@@ -310,7 +354,7 @@ def main_ref(S: dict) -> str:
 def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
-    for c in ["lumi-emb", "C3-long", *ANINT, *CONTROL, "M-L", "lumi-emb-long"] + list(baselines):
+    for c in ["lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, "M-L", "lumi-emb-long"] + list(baselines):
         long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
@@ -586,8 +630,8 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, *CONTROL, "M-L", "lumi-emb-long")] \
-        + [(BASELINE_NAMES[b], b) for b in baselines]
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, "M-L",
+                                                 "lumi-emb-long")] + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:
         _write_csv(tables / "longembed_by_length.csv", hl, rl)
@@ -621,6 +665,26 @@ def build_report(ecfg: dict) -> str:
                           "e no MLDR-pt em 8k.",
                     False: "**O ganho no contexto longo não é do método:** o controle empata ou supera o AnInter "
                            "no LongEmbed ou no MLDR-pt em 8k."}[own], ""]
+
+    # Estudo de pooling: variante escolhida no dev e o mesmo critério do AnInter contra o C3-long
+    pchoice, prows, pdone = pooling_choice()
+    if prows:
+        hp = ["Variante", "dev curto (média)", *NEEDLE_DEV, "agulha (média)", "Elegível"]
+        _write_csv(tables / "pooling_dev.csv", hp, prows)
+        md += ["## Estudo de pooling (C3-long, sem treino)\n", POOLING_NOTE, "", _table(hp, prows), ""]
+        if pchoice:
+            hg = ["Critério", pchoice, GATE_REF, "Exigência", "Passa"]
+            rg, verdict = release_gate(S, long_values(S, baselines), xmean, pchoice)
+            _write_csv(tables / "pooling_gate.csv", hg, rg)
+            md += [f"Variante escolhida no dev: **{pchoice}**. Critério para virar o lumi-emb-long (o mesmo do "
+                   "AnInter):\n", _table(hg, rg), "",
+                   {None: "Faltam resultados para decidir.",
+                    True: f"**Aprovado:** o lumi-emb-long pode passar a usar o pooling de {pchoice}.",
+                    False: f"**Reprovado:** o lumi-emb-long continua com o pooling EOS; {pchoice} fica como "
+                           "ablação."}[verdict], ""]
+        elif pdone:
+            md += ["Nenhuma variante supera o EOS no dev de agulha sem perder no dev curto: o pooling continua "
+                   "o EOS.", ""]
 
     # Sensibilidade à contaminação (auditoria posterior)
     hc, rc, flagged = contamination_rows(S, measured)

@@ -16,6 +16,7 @@ import torch
 
 from ..modeling.embedder import EmbedSpec, LumiEmbedder
 from ..utils import results_dir
+from .names import split_variant
 
 log = logging.getLogger("lumi_embed.mteb")
 
@@ -79,8 +80,10 @@ def build_encoder(model_path: str, name: str, revision: str, instructions: dict,
 
 
 def spec_override_for(ckpt_id: str) -> dict:
-    """R0e = R0 com echo na inferência (A7)."""
-    return {"echo": True} if ckpt_id.endswith("e") and ckpt_id.startswith("R0") else {}
+    """R0e = R0 com echo na inferência (A7); "ID@pooling" = ID com outro pooling (estudo de pooling)."""
+    if ckpt_id.endswith("e") and ckpt_id.startswith("R0"):
+        return {"echo": True}
+    return split_variant(ckpt_id)[1]
 
 
 def spec_from(path: str) -> EmbedSpec:

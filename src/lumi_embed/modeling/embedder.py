@@ -23,12 +23,19 @@ log = logging.getLogger("lumi_embed.model")
 
 SPEC_FILE = "lumi_embed.json"
 DEFAULT_TEMPLATE = "Instruct: {instruction}\nQuery: {query}"
+# Pooling por blocos, para textos longos (estudo de pooling, DECISIONS.md). Textos de até chunk_tokens tokens
+# (com o EOS) dão exatamente o embedding do EOS.
+# - chunk: cada bloco de chunk_tokens é embutido sozinho (com EOS); média dos blocos, pesada pelo tamanho.
+# - multi_eos: uma passada só, com um EOS depois de cada bloco; média dos estados nesses EOS. Num modelo
+#   causal, o estado no EOS do bloco i é o embedding do texto até ali (prefixo).
+SEGMENTED_POOLING = ("chunk", "multi_eos")
 
 
 @dataclass
 class EmbedSpec:
     direction: str = "C"          # C | Ba | Bf
-    pooling: str = "eos"          # eos | mean
+    pooling: str = "eos"          # eos | mean | chunk | multi_eos (os dois últimos só na inferência, encode)
+    chunk_tokens: int = 512       # chunk / multi_eos: tamanho de cada bloco, com o EOS
     eos_token: str = "</s>"
     pad_token: str = "<unk>"
     normalize: bool = True
@@ -156,7 +163,11 @@ class LumiEmbedder(nn.Module):
         return self.backbone(inputs_embeds=embeds, attention_mask=masks, **kw)
 
     def pool(self, h: torch.Tensor, attention_mask: torch.Tensor) -> torch.Tensor:
-        if self.spec.pooling == "eos":
+        segmented = self.spec.pooling in SEGMENTED_POOLING
+        if segmented and h.shape[1] > self.spec.chunk_tokens:
+            raise ValueError(f"pooling {self.spec.pooling} só existe na inferência (encode): sequência de "
+                             f"{h.shape[1]} tokens no forward")
+        if self.spec.pooling == "eos" or segmented:  # um bloco só: igual ao EOS
             last = attention_mask.to(torch.long).sum(dim=1) - 1  # padding à direita
             return h[torch.arange(h.shape[0], device=h.device), last]
         if self.spec.pooling == "mean":
@@ -185,6 +196,13 @@ class LumiEmbedder(nn.Module):
         was_training = self.training
         self.eval()
         inputs = [format_query(t, instruction, self.spec) for t in texts]
+        if self.spec.pooling in SEGMENTED_POOLING:
+            out = self._encode_segmented(inputs, batch_size, max_length or self.spec.max_length)
+            if dim is not None:
+                out = F.normalize(out[:, :dim], dim=-1)
+            if was_training:
+                self.train()
+            return out
         order = sorted(range(len(inputs)), key=lambda i: -len(inputs[i]))
         out = torch.empty((len(inputs), self.hidden_size), dtype=torch.float32)
         rng = range(0, len(order), batch_size)
@@ -204,3 +222,54 @@ class LumiEmbedder(nn.Module):
         if was_training:
             self.train()
         return out
+
+    def _segments(self, ids: list[int]) -> list[list[int]]:
+        """Blocos de até chunk_tokens tokens do texto já tokenizado (que termina no EOS), cada um com o EOS."""
+        eos, n = ids[-1], self.spec.chunk_tokens - 1
+        body = ids[:-1]
+        return [body[i:i + n] + [eos] for i in range(0, max(len(body), 1), n)]
+
+    @torch.no_grad()
+    def _encode_segmented(self, inputs: list[str], batch_size: int, max_length: int) -> torch.Tensor:
+        """chunk / multi_eos. O texto é cortado em max_length tokens, como no EOS; no multi_eos, os EOS do meio
+        vêm a mais (até max_length / chunk_tokens tokens). Lotes com ~batch_size × max_length tokens."""
+        texts = [apply_echo(t) for t in inputs] if self.spec.echo else inputs
+        ids = self.tokenizer(list(texts), truncation=True, max_length=max_length,
+                             add_special_tokens=True)["input_ids"]
+        seqs, marks, owner, weight = [], [], [], []   # sequência, posições de pooling, texto, peso
+        for i, x in enumerate(ids):
+            segs = self._segments(x)
+            if self.spec.pooling == "chunk":
+                for s in segs:
+                    seqs.append(s)
+                    marks.append([len(s) - 1])
+                    owner.append(i)
+                    weight.append(float(len(s)))
+            else:
+                seq, pos = [], []
+                for s in segs:
+                    seq += s
+                    pos.append(len(seq) - 1)
+                seqs.append(seq)
+                marks.append(pos)
+                owner.append(i)
+                weight.append(1.0)
+        out = torch.zeros((len(inputs), self.hidden_size), dtype=torch.float32)
+        budget, pad, dev = batch_size * max_length, self.tokenizer.pad_token_id, self.device
+        order = sorted(range(len(seqs)), key=lambda j: -len(seqs[j]))
+        b0 = 0
+        while b0 < len(order):
+            idx = order[b0:b0 + max(1, budget // len(seqs[order[b0]]))]
+            b0 += len(idx)
+            width = len(seqs[idx[0]])
+            input_ids = torch.full((len(idx), width), pad, dtype=torch.long)
+            mask = torch.zeros((len(idx), width), dtype=torch.long)
+            for r, j in enumerate(idx):
+                input_ids[r, :len(seqs[j])] = torch.tensor(seqs[j])
+                mask[r, :len(seqs[j])] = 1
+            with torch.autocast(device_type=dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+                h = self.hidden_states(input_ids.to(dev), mask.to(dev)).last_hidden_state
+            for r, j in enumerate(idx):
+                e = F.normalize(h[r, marks[j]].float(), dim=-1).mean(0)   # média dos EOS da sequência
+                out[owner[j]] += weight[j] * F.normalize(e, dim=-1).cpu()
+        return F.normalize(out, dim=-1) if self.spec.normalize else out

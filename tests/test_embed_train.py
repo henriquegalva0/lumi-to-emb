@@ -606,6 +606,12 @@ def test_needle_dev_is_encoded_as_long_and_dev_check_writes_results(tiny_dir, tm
     assert out["A"]["tasks"]["needle_2k"]["pool"] == 4 and devmod.LONG_MAX_LENGTH in seen
     saved = json.loads((tmp_path / "results/embed/dev/needle/A.json").read_text())
     assert saved["ckpt"] == "A" and set(saved["tasks"]) == {"needle_2k", "needle_8k"}
+    # Variante de pooling (estudo de pooling): pesos do A, pooling trocado só na inferência
+    pools = []
+    monkeypatch.setattr(LumiEmbedder, "encode", lambda self, texts, **kw: (pools.append(self.spec.pooling),
+                                                                          enc(self, texts, **kw))[1])
+    devmod.run_dev_check(["A@chunk"], ["sets/needle/dev.jsonl"], tag="pooling")
+    assert set(pools) == {"chunk"} and (tmp_path / "results/embed/dev/pooling/A@chunk.json").exists()
 
     repo = Path(__file__).resolve().parents[1]
     (tmp_path / "jobs/embed").mkdir(parents=True)

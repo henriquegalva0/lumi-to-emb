@@ -224,13 +224,16 @@ def run_dev_check(ckpts: list[str], sets: list[str], tag: str | None = None) -> 
     conjuntos (sets/needle/dev.jsonl → needle). Leitura na sessão de login: jobs/embed/dev_scores.py."""
     from ..modeling.embedder import LumiEmbedder
     from ..utils import ckpt_dir, data_dir, results_dir, write_json
+    from .names import split_variant
 
     tag = tag or "+".join(Path(s).parent.name for s in sets)
     rows = load_dev_set([data_dir(s) for s in sets])
     out = {}
     for c in ckpts:
-        path = ckpt_dir(c) / "model"
-        m = LumiEmbedder.from_pretrained(str(path), device="cuda" if torch.cuda.is_available() else "cpu")
+        base, spec = split_variant(c)  # "C3-long@chunk": pesos do C3-long, outro pooling
+        path = ckpt_dir(base) / "model"
+        m = LumiEmbedder.from_pretrained(str(path), spec=spec,
+                                         device="cuda" if torch.cuda.is_available() else "cpu")
         out[c] = dev_eval(m, rows)
         write_json(results_dir("dev", tag, f"{c}.json"), {"ckpt": c, "sets": list(sets), **out[c]})
         log.info("dev %s (%s): %s", c, tag, {t: v["ndcg@10"] for t, v in out[c]["tasks"].items()})

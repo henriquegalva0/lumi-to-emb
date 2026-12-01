@@ -154,6 +154,52 @@ def test_anint_gate_picks_the_stage_by_dev_and_applies_the_criterion(tmp_path, m
     assert rep.cache_model("lumi-emb-long") == "lumi-embed/C4-anint-b"
 
 
+def test_pooling_study_picks_the_variant_by_needle_dev_and_applies_the_gate(tmp_path, monkeypatch):
+    # Estudo de pooling: a variante sai do dev (results/embed/dev/pooling), só entre as que superam o EOS na
+    # agulha sem perder no dev curto; a escolhida passa pelo critério do AnInter contra o C3-long.
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
+    (tmp_path / "docs" / "huggingface").mkdir(parents=True)
+    (tmp_path / "docs" / "huggingface" / "README.md").write_text("<!-- RESULTS:START -->\n<!-- RESULTS:END -->\n")
+    suites = tmp_path / "results/embed/suites"
+    suites.mkdir(parents=True)
+    (suites / "longembed.json").write_text(json.dumps(["LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"]))
+    dev = tmp_path / "results/embed/dev/pooling"
+    dev.mkdir(parents=True)
+
+    def write_dev(c, short, needle):
+        tasks = {t: {"ndcg@10": short} for t in rep.SHORT_DEV}
+        tasks.update({t: {"ndcg@10": v} for t, v in zip(rep.NEEDLE_DEV, needle)})
+        (dev / f"{c}.json").write_text(json.dumps({"ckpt": c, "tasks": tasks}))
+
+    write_dev("C3-long", 0.97, (0.70, 0.55, 0.47))
+    write_dev("C3-long@mean", 0.90, (0.90, 0.85, 0.80))        # melhor na agulha, mas perde no curto
+    write_dev("C3-long@chunk", 0.97, (0.72, 0.62, 0.58))
+    sec = rep.build_report({}).split("## Estudo de pooling")[1].split("\n## ")[0]
+    assert "| `C3-long@mean` | 0.9000 |" in sec and "| não |" in sec and "Variante escolhida no dev: **C3-long@chunk**" in sec
+    assert "Faltam resultados para decidir." in sec
+    for c, needle in (("C3-long@chunk2048", (0.71, 0.60, 0.50)), ("C3-long@multi_eos", (0.74, 0.66, 0.60)),
+                      ("C3-long@multi_eos2048", (0.70, 0.55, 0.47))):   # empate com o EOS não é elegível
+        write_dev(c, 0.97, needle)
+    sec = rep.build_report({}).split("## Estudo de pooling")[1].split("\n## ")[0]
+    assert "**C3-long@multi_eos**" in sec and "| `C3-long@multi_eos2048` | 0.9700 | 0.7000 | 0.5500 | 0.4700 | 0.5733 | não |" in sec
+
+    cache = tmp_path / "results" / "embed" / "mteb"
+    for m, le, ml in (("lumi-embed/C3-long", 0.57, 0.7568), ("lumi-embed/C3-long@multi_eos", 0.60, 0.77)):
+        for i, t in enumerate(rep.MTEB_BR_TASKS):
+            _write_result(cache, m, t, 0.62 + 0.001 * i)                # textos curtos: iguais por construção
+        for t in ("LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"):
+            _write_result(cache, m, t, le)
+        _write_result(cache, f"{m}-{rep.LONG_TAG}", "MultiLongDocRetrieval", ml)
+    sec = rep.build_report({}).split("## Estudo de pooling")[1].split("\n## ")[0]
+    assert "**Aprovado:** o lumi-emb-long pode passar a usar o pooling de C3-long@multi_eos." in sec
+
+    for c in rep.POOLING:                                               # nenhuma supera o EOS: fica o EOS
+        write_dev(c, 0.97, (0.70, 0.55, 0.47))
+    sec = rep.build_report({}).split("## Estudo de pooling")[1].split("\n## ")[0]
+    assert "o pooling continua o EOS" in sec and "Variante escolhida" not in sec
+
+
 def test_report_release_seeds_and_hypotheses(tmp_path, monkeypatch):
     monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
     monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
