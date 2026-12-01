@@ -24,9 +24,11 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | C2-ib | 61.88 [53.69, 69.61] | 78.89 | 55.72 | 77.10 | 85.04 | — | — | — |
 | C2-direct | 60.73 [52.50, 68.57] | 78.14 | 55.38 | 76.40 | 84.60 | — | — | — |
 | C3-long | 62.32 [54.30, 69.91] | 78.55 | 56.32 | 77.75 | 84.68 | — | — | 57.54 |
-| C4-anint-a | — | — | — | — | — | — | — | — |
-| C4-anint-b | — | — | — | — | — | — | — | — |
+| C4-anint-a | 59.87 [51.70, 67.77] | 77.91 | 56.46 | 74.89 | 84.04 | — | — | 65.38 |
+| C4-anint-b | 58.89 [50.84, 66.77] | 77.20 | 56.39 | 70.90 | 82.32 | — | — | 69.09 |
 | C4-anint-bq | — | — | — | — | — | — | — | — |
+| C4-ctrl-a | — | — | — | — | — | — | — | — |
+| C4-ctrl-b | — | — | — | — | — | — | — | — |
 | B2a | 61.74 [53.51, 69.50] | 77.45 | 54.39 | 77.41 | 85.05 | — | — | — |
 | B2f | 60.89 [52.71, 68.68] | 77.64 | 54.50 | 76.81 | 84.61 | — | — | — |
 | M-C | 62.41 [54.27, 70.14] | 79.49 | 55.40 | 77.84 | 85.35 | — | 63.30 | 47.50 |
@@ -58,9 +60,11 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | C2-ib | 66.46 | 29.53 | 84.78 | 73.92 | 52.37 | 61.89 | 57.66 |
 | C2-direct | 67.07 | 28.57 | 84.56 | 73.23 | 49.31 | 60.43 | 57.28 |
 | C3-long | 67.73 | 29.99 | 84.00 | 73.13 | 53.00 | 62.45 | 58.07 |
-| C4-anint-a | — | — | — | — | — | — | — |
-| C4-anint-b | — | — | — | — | — | — | — |
+| C4-anint-a | 66.78 | 30.69 | 84.04 | 72.74 | 49.47 | 58.81 | 52.78 |
+| C4-anint-b | 66.60 | 30.29 | 83.47 | 71.87 | 50.68 | 55.63 | 50.50 |
 | C4-anint-bq | — | — | — | — | — | — | — |
+| C4-ctrl-a | — | — | — | — | — | — | — |
+| C4-ctrl-b | — | — | — | — | — | — | — |
 | B2a | 66.75 | 25.87 | 85.62 | 72.95 | 52.50 | 61.69 | 57.78 |
 | B2f | 65.52 | 28.12 | 85.75 | 73.42 | 50.27 | 60.68 | 57.79 |
 | M-C | 67.34 | 29.63 | 85.03 | 74.78 | 52.90 | 62.18 | 58.36 |
@@ -158,6 +162,8 @@ Valores com referência entre colchetes vêm da literatura (ver o plano); "(medi
 |---|---|---|
 | lumi-emb | 61.99 | 47.88 |
 | C3-long | 64.78 | 75.68 |
+| C4-anint-a | 61.23 | 75.94 |
+| C4-anint-b | 60.59 | 76.03 |
 | M-L | 63.99 | 73.94 |
 | lumi-emb-long | 64.78 | 75.68 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
@@ -172,12 +178,28 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | lumi-emb | Needle | 80 | 82 | 72 | 78 | 50 | 22 | 0 | 4 |
 | C3-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
 | C3-long | Needle | 88 | 86 | 88 | 90 | 82 | 48 | 2 | 4 |
+| C4-anint-a | Passkey | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 52 |
+| C4-anint-a | Needle | 94 | 98 | 92 | 92 | 94 | 86 | 36 | 4 |
+| C4-anint-b | Passkey | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 64 |
+| C4-anint-b | Needle | 90 | 94 | 90 | 90 | 94 | 88 | 54 | 8 |
 | M-L | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 92 | 50 |
 | M-L | Needle | 86 | 86 | 86 | 90 | 78 | 40 | 2 | 4 |
 | lumi-emb-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
 | lumi-emb-long | Needle | 88 | 86 | 88 | 90 | 82 | 48 | 2 | 4 |
 | Qwen3-Embedding-4B | Passkey | 100 | 98 | 98 | 94 | 100 | 96 | 90 | 96 |
 | Qwen3-Embedding-4B | Needle | 84 | 76 | 58 | 60 | 86 | 82 | 74 | 82 |
+
+## Estágio AnInter: critério para virar o lumi-emb-long
+
+Etapa escolhida só pelo dev curto + dev de agulha: **C4-anint-b** (média no dev: C4-anint-a 0.9597, C4-anint-b 0.9682). O critério foi fixado antes do treino (DECISIONS.md).
+
+| Critério | C4-anint-b | C3-long | Exigência | Passa |
+|---|---|---|---|---|
+| LongEmbed | 69.09 | 57.54 | maior | sim |
+| MLDR-pt, 8k tokens | 76.03 | 75.68 | maior | sim |
+| MTEB-BR Mean22 | 58.89 | 62.32 | sem perda significativa (Δ -3.43 [-5.12, -1.84], p = < 0.001) | **não** |
+
+**Reprovado:** o lumi-emb-long continua o C3-long; o C4-anint-b fica como ablação.
 
 ## Sensibilidade à contaminação
 
@@ -242,6 +264,8 @@ No A2, os conjuntos do S2 não têm o mesmo tamanho: S2-real e S2-syn ficaram me
 | C2-ib | 0.9778 | 937 | 529.1 |  |
 | C2-direct | 0.9707 | 937 | 428.9 |  |
 | C3-long | 0.9756 | 755 | 850.4 |  |
+| C4-anint-a | 0.9597 | 1071 | 397.5 | dev curto + agulha (outra escala) |
+| C4-anint-b | 0.9682 | 1071 | 187.3 | dev curto + agulha (outra escala) |
 | B2a | 0.9760 | 937 | 455.2 |  |
 | B2f | 0.9746 | 937 | 682.2 |  |
 | M-C | 0.9779 | — | — | = M-C-base0.75 |

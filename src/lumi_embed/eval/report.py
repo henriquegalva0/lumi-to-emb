@@ -659,6 +659,8 @@ def build_report(ecfg: dict) -> str:
             note = f"= {release_label(relc, code=False)}"
         elif js.get("selected"):
             note = f"= {js['selected']}"
+        elif c in ANINT or c in CONTROL:  # outro dev: a nota não se compara com a dos demais checkpoints
+            note = "dev curto + agulha (outra escala)"
         rdev.append([c, f"{(js.get('dev') or {}).get('mean_ndcg@10', float('nan')):.4f}",
                      js.get("steps", "—"), js.get("train_minutes", "—"), note])
     if rdev:
