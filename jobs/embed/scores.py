@@ -4,7 +4,7 @@
 Só biblioteca padrão: roda na sessão de login, lendo o cache do mteb (results/embed/mteb). A nota de
 cada tarefa é a média do main_score sobre os splits/subconjuntos, como no relatório. A média do
 MTEB-BR só aparece com as 22 tarefas (senão, "— (n/22)").
-Uso (na raiz do clone):  python3 jobs/embed/scores.py [filtro-no-nome-do-modelo]
+Uso (na raiz do clone):  python3 jobs/embed/scores.py [filtro-no-nome-do-modelo ...]   (qualquer um dos filtros)
 """
 
 import json
@@ -68,10 +68,11 @@ def scores(model_dir: Path, lang: str = "por") -> dict[str, float]:
 
 br_file = root / "results" / "embed" / "suites" / "mteb_br.json"
 br = json.loads(br_file.read_text()) if br_file.exists() else []
-filt = sys.argv[1] if len(sys.argv) > 1 else ""
+filts = sys.argv[1:] or [""]
 if not cache.exists():
     sys.exit(f"Sem resultados em {cache}")
-models = [(d.name, scores(d)) for d in sorted(p for p in cache.iterdir() if p.is_dir() and filt in p.name)]
+models = [(d.name, scores(d)) for d in sorted(p for p in cache.iterdir()
+                                               if p.is_dir() and any(f in p.name for f in filts))]
 print("MTEB-BR (média das 22) | MTEB-PT por família | smoke")
 print(f"{'modelo':42s} {'MTEB-BR':>14s}  " + "  ".join(f"{k:>5s}" for k in FAM) + "   smoke (" + ", ".join(SMOKE) + ")")
 for name, s in models:
@@ -83,3 +84,23 @@ print("\nMTEB-BR por categoria (média das tarefas de cada uma; entre parêntese
 print(f"{'modelo':42s} " + "  ".join(f"{k + f'({len(v)})':>8s}" for k, v in BR_CAT.items()))
 for name, s in models:
     print(f"{name:42s} {fam_cols(s, BR_CAT, 8)}")
+
+# Contexto longo: LongEmbed (inglês, média das 6 tarefas, cada uma sobre todos os comprimentos) e MLDR-pt
+# com documentos de até 8k tokens (pasta "<modelo>-L8192" do cache).
+LEMB = ["LEMBNarrativeQARetrieval", "LEMBNeedleRetrieval", "LEMBPasskeyRetrieval", "LEMBQMSumRetrieval",
+        "LEMBSummScreenFDRetrieval", "LEMBWikimQARetrieval"]
+long_rows = []
+for name, _ in models:
+    if name.endswith("-L8192"):
+        continue
+    le = scores(cache / name, "eng")
+    ml = scores(cache / f"{name}-L8192").get("MultiLongDocRetrieval") if (cache / f"{name}-L8192").is_dir() else None
+    if any(t in le for t in LEMB) or ml is not None:
+        long_rows.append((name, le, ml))
+if long_rows:
+    print("\nContexto longo: LongEmbed (média das 6 e por tarefa) e MLDR-pt em 8k tokens")
+    print(f"{'modelo':42s} {'LongEmb':>8s} {'MLDR8k':>7s}  " + "  ".join(f"{t[4:10]:>6s}" for t in LEMB))
+    for name, le, ml in long_rows:
+        mean = f"{100 * statistics.mean(le[t] for t in LEMB):.2f}" if all(t in le for t in LEMB) else "—"
+        print(f"{name:42s} {mean:>8s} {f'{100 * ml:.2f}' if ml is not None else '—':>7s}  "
+              + "  ".join(f"{100 * le[t]:6.1f}" if t in le else f"{'—':>6s}" for t in LEMB))
