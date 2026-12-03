@@ -232,7 +232,10 @@ class LumiEmbedder(nn.Module):
     @torch.no_grad()
     def _encode_segmented(self, inputs: list[str], batch_size: int, max_length: int) -> torch.Tensor:
         """chunk / multi_eos. O texto é cortado em max_length tokens, como no EOS; no multi_eos, os EOS do meio
-        vêm a mais (até max_length / chunk_tokens tokens). Lotes com ~batch_size × max_length tokens."""
+        vêm a mais (até max_length / chunk_tokens tokens). Lotes com no máximo batch_size × (texto mais longo)
+        tokens, o pico do EOS com os mesmos textos. Contar com max_length estourava: com o max_length de 8192
+        do C3-long, o dev curto (batch_size 64) juntava até ~524 mil tokens num forward, e o kernel do Mamba
+        falhava com acesso ilegal à memória."""
         texts = [apply_echo(t) for t in inputs] if self.spec.echo else inputs
         ids = self.tokenizer(list(texts), truncation=True, max_length=max_length,
                              add_special_tokens=True)["input_ids"]
@@ -255,7 +258,8 @@ class LumiEmbedder(nn.Module):
                 owner.append(i)
                 weight.append(1.0)
         out = torch.zeros((len(inputs), self.hidden_size), dtype=torch.float32)
-        budget, pad, dev = batch_size * max_length, self.tokenizer.pad_token_id, self.device
+        budget = batch_size * max((len(x) for x in ids), default=1)
+        pad, dev = self.tokenizer.pad_token_id, self.device
         order = sorted(range(len(seqs)), key=lambda j: -len(seqs[j]))
         b0 = 0
         while b0 < len(order):

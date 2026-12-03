@@ -142,6 +142,20 @@ def test_multi_eos_pooling_averages_prefix_states(tiny_dir):
         m(torch.tensor([seq]), torch.ones(1, len(seq), dtype=torch.long))
 
 
+@pytest.mark.parametrize("pooling", ["eos", "chunk", "multi_eos"])
+def test_segmented_batches_stay_within_the_eos_token_peak(tiny_dir, monkeypatch, pooling):
+    # Com o max_length de 8192 do C3-long, o lote não pode crescer até batch_size × 8192 tokens com textos
+    # curtos (o dev do pooling caiu com acesso ilegal à memória no kernel do Mamba): o teto é o pico do EOS.
+    m = load(tiny_dir, pooling=pooling, chunk_tokens=512, max_length=8192)
+    texts = TEXTS * 10
+    longest = max(len(x) for x in m.tokenizer(texts)["input_ids"])
+    shapes, orig = [], m.hidden_states
+    monkeypatch.setattr(m, "hidden_states", lambda ids, mask, **kw: shapes.append(tuple(ids.shape)) or orig(ids, mask, **kw))
+    got = m.encode(texts, batch_size=4)
+    assert shapes and max(r * w for r, w in shapes) <= 4 * longest, shapes
+    assert torch.allclose(got, load(tiny_dir, max_length=8192).encode(texts, batch_size=4), atol=1e-5)
+
+
 def test_pooling_variant_ids_use_the_base_weights():
     from lumi_embed.eval.names import split_variant
 
