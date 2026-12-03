@@ -1,0 +1,10 @@
+# O mesmo do M-A, partindo do lumi-emb (o modelo antes do estágio longo). O C3-long entra só como referência da
+# regra. O spec do resultado é o do lumi-emb (max_length 512): antes de publicar, ajustar para 8192.
+name: M-A0
+candidates: [lumi-emb, C4-anint-b]
+refs: [C3-long]
+avg: false
+interp_pairs: [[lumi-emb, C4-anint-b]]
+interp_t: [0.25, 0.5, 0.75]
+dev: [sets/hard/dev.jsonl, sets/needle/dev.jsonl]
+select: {target: needle_, guard: hard_, ref: C3-long, limit: C4-anint-b, fraction: 0.15}

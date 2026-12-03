@@ -13,6 +13,7 @@
 #   mix [--only long]            conjuntos S1, S2, ablações, R1, S-long e dev       (CPU)
 #   needle                       dev de agulha em PT-BR (sets/needle), a partir dos devs (CPU)
 #   anint                        dados do treino anti-interferência (sets/anint-a, anint-b) (CPU)
+#   hard [ID ...]                dev curto difícil (sets/hard) e a conferência dele em modelos já avaliados (GPU)
 #   export-base                  R0 = lumi-4b sem treino, como embedder
 #   verify ID                    T1–T4 num checkpoint                               (GPU)
 #   train ID [--max-minutes N]   treina configs/embed/train/ID.yaml                 (GPU)
@@ -54,7 +55,7 @@ CMD="${1:-help}"; [ $# -gt 0 ] && shift
 TS="$(date +%Y%m%d-%H%M%S)"
 say() { echo "[run_embed $(date +%H:%M:%S)] $*"; }
 die() { echo "[run_embed] ERRO: $*" >&2; exit 2; }
-usage() { sed -n '2,33p' "$REPO_DIR/run_embed.sh" | sed 's/^# \{0,1\}//'; }
+usage() { sed -n '2,34p' "$REPO_DIR/run_embed.sh" | sed 's/^# \{0,1\}//'; }
 
 TORCH_INDEX="https://download.pytorch.org/whl/cu130"
 # MTEB-BR pelo arquivo do commit (a imagem do vLLM não traz o binário git, exigido por URLs git+https)
@@ -127,6 +128,9 @@ main() {
     mix)         embed_env; run data mix "$@" ;;
     needle)      embed_env; run data needle ;;
     anint)       embed_env; run data anint ;;
+    hard)        embed_env; gpu_banner; run data hard
+                 [ $# -gt 0 ] || set -- C3-long lumi-emb C4-ctrl-b C4-anint-a C4-anint-b
+                 run dev "$@" --set sets/hard/dev.jsonl --tag hard ;;
     export-base) embed_env; run export-base ;;
     verify)      embed_env; gpu_banner; run verify "$@" ;;
     dev)         embed_env; gpu_banner; run dev "$@" ;;

@@ -527,6 +527,8 @@ def build_report(ecfg: dict) -> str:
         return _mean(SX[k].get(c, {}), lists.get(k))
     rel = release_info()
     measured = [b for b in baselines if _complete(S[b])]
+    # variantes de pooling só vão aos benchmarks se passarem no dev; sem notas, não viram linha vazia
+    shown = [c for c in CHECKPOINTS if c not in POOLING or S[c]]
     tables = results_dir("tables")
     md = ["# Lumi-Embed — resultados\n",
           "Gerado por `lumi_embed report` a partir de `results/embed/`. Notas × 100. Células \"—\" = sem "
@@ -551,7 +553,7 @@ def build_report(ecfg: dict) -> str:
     # Tabela 12 — visão geral
     h12 = ["Modelo", "MTEB-BR Mean22 [IC 95%]"] + list(MTEB_PT_FAMILIES) + list(EXTRA_SUITES.values())
     rows12 = []
-    for c in CHECKPOINTS + measured:
+    for c in shown + measured:
         s = S[c]
         rows12.append([BASELINE_NAMES.get(c, c), _ci(_mean22(s))] + [_pct(_mean(s, ts)) for ts in MTEB_PT_FAMILIES.values()]
                       + [_pct(xmean(c, k)) for k in EXTRA_SUITES])
@@ -561,12 +563,12 @@ def build_report(ecfg: dict) -> str:
     # Tabela 13 — MTEB-BR por categoria
     h13 = ["Modelo"] + list(MTEB_BR_CATEGORIES)
     rows13 = [[BASELINE_NAMES.get(c, c)] + [_pct(_mean(S[c], ts)) for ts in MTEB_BR_CATEGORIES.values()]
-              for c in CHECKPOINTS + measured]
+              for c in shown + measured]
     _write_csv(tables / "table13_mteb_br_categories.csv", h13, rows13)
     md += ["## Tabela 13 — MTEB-BR por categoria\n", _table(h13, rows13), ""]
 
     # Tabela 13b — por tarefa (CSV completo; no markdown, uma seleção)
-    cols = CHECKPOINTS + measured
+    cols = shown + measured
     _write_csv(tables / "table13b_mteb_br_tasks.csv", ["Tarefa"] + [BASELINE_NAMES.get(c, c) for c in cols],
                [[t] + [_pct(S[c].get(t)) for c in cols] for t in MTEB_BR_TASKS])
     keep = ["R0", "C1", "C2", "C2-real", "C2-syn", "lumi-emb", "lumi-emb-long"] + ([QWEN4B] if QWEN4B in measured else [])

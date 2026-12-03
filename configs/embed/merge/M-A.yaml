@@ -1,0 +1,11 @@
+# Interpolação do C3-long com o C4-anint-b (AnInter): t = quanto do AnInter entra. Busca o contexto longo do
+# AnInter sem a perda dele nos textos curtos. O C3-long vem primeiro: o spec (max_length 8192) é o dele.
+# Regra fixada antes de rodar (DECISIONS.md): a maior média no dev de agulha, entre as versões que perdem no dev
+# curto difícil até 15 % do que o C4-anint-b perde. A medida usa o C3-long como referência.
+name: M-A
+candidates: [C3-long, C4-anint-b]
+avg: false
+interp_pairs: [[C3-long, C4-anint-b]]
+interp_t: [0.25, 0.5, 0.75]
+dev: [sets/hard/dev.jsonl, sets/needle/dev.jsonl]
+select: {target: needle_, guard: hard_, ref: C3-long, limit: C4-anint-b, fraction: 0.15}

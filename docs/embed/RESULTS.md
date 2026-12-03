@@ -27,8 +27,8 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | C4-anint-a | 59.87 [51.70, 67.77] | 77.91 | 56.46 | 74.89 | 84.04 | — | — | 65.38 |
 | C4-anint-b | 58.89 [50.84, 66.77] | 77.20 | 56.39 | 70.90 | 82.32 | — | — | 69.09 |
 | C4-anint-bq | — | — | — | — | — | — | — | — |
-| C4-ctrl-a | — | — | — | — | — | — | — | — |
-| C4-ctrl-b | — | — | — | — | — | — | — | — |
+| C4-ctrl-a | 61.81 [53.79, 69.45] | 78.32 | 56.09 | 77.19 | 84.48 | — | — | 57.96 |
+| C4-ctrl-b | 61.83 [53.82, 69.47] | 78.22 | 56.11 | 77.12 | 84.39 | — | — | 58.65 |
 | B2a | 61.74 [53.51, 69.50] | 77.45 | 54.39 | 77.41 | 85.05 | — | — | — |
 | B2f | 60.89 [52.71, 68.68] | 77.64 | 54.50 | 76.81 | 84.61 | — | — | — |
 | M-C | 62.41 [54.27, 70.14] | 79.49 | 55.40 | 77.84 | 85.35 | — | 63.30 | 47.50 |
@@ -63,8 +63,8 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | C4-anint-a | 66.78 | 30.69 | 84.04 | 72.74 | 49.47 | 58.81 | 52.78 |
 | C4-anint-b | 66.60 | 30.29 | 83.47 | 71.87 | 50.68 | 55.63 | 50.50 |
 | C4-anint-bq | — | — | — | — | — | — | — |
-| C4-ctrl-a | — | — | — | — | — | — | — |
-| C4-ctrl-b | — | — | — | — | — | — | — |
+| C4-ctrl-a | 67.37 | 29.32 | 84.29 | 73.33 | 52.45 | 61.60 | 56.95 |
+| C4-ctrl-b | 67.34 | 29.36 | 84.23 | 73.23 | 52.51 | 61.71 | 56.88 |
 | B2a | 66.75 | 25.87 | 85.62 | 72.95 | 52.50 | 61.69 | 57.78 |
 | B2f | 65.52 | 28.12 | 85.75 | 73.42 | 50.27 | 60.68 | 57.79 |
 | M-C | 67.34 | 29.63 | 85.03 | 74.78 | 52.90 | 62.18 | 58.36 |
@@ -164,6 +164,8 @@ Valores com referência entre colchetes vêm da literatura (ver o plano); "(medi
 | C3-long | 64.78 | 75.68 |
 | C4-anint-a | 61.23 | 75.94 |
 | C4-anint-b | 60.59 | 76.03 |
+| C4-ctrl-a | 63.34 | 74.24 |
+| C4-ctrl-b | 63.27 | 74.24 |
 | M-L | 63.99 | 73.94 |
 | lumi-emb-long | 64.78 | 75.68 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
@@ -182,6 +184,10 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | C4-anint-a | Needle | 94 | 98 | 92 | 92 | 94 | 86 | 36 | 4 |
 | C4-anint-b | Passkey | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 64 |
 | C4-anint-b | Needle | 90 | 94 | 90 | 90 | 94 | 88 | 54 | 8 |
+| C4-ctrl-a | Passkey | 94 | 96 | 100 | 100 | 100 | 100 | 98 | 44 |
+| C4-ctrl-a | Needle | 86 | 86 | 86 | 90 | 86 | 58 | 2 | 4 |
+| C4-ctrl-b | Passkey | 96 | 96 | 100 | 100 | 100 | 100 | 98 | 50 |
+| C4-ctrl-b | Needle | 86 | 88 | 86 | 90 | 86 | 58 | 2 | 6 |
 | M-L | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 92 | 50 |
 | M-L | Needle | 86 | 86 | 86 | 90 | 78 | 40 | 2 | 4 |
 | lumi-emb-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
@@ -200,6 +206,33 @@ Etapa escolhida só pelo dev curto + dev de agulha: **C4-anint-b** (média no de
 | MTEB-BR Mean22 | 58.89 | 62.32 | sem perda significativa (Δ -3.43 [-5.12, -1.84], p = < 0.001) | **não** |
 
 **Reprovado:** o lumi-emb-long continua o C3-long; o C4-anint-b fica como ablação.
+
+## AnInter contra o controle (mesmos dados e custo, sem emendas como positivo)
+
+Cada lado na etapa escolhida pelo dev (média no dev do controle: C4-ctrl-a 0.7984, C4-ctrl-b 0.7996). A leitura foi fixada antes do treino do controle (DECISIONS.md).
+
+| Tarefa | C4-anint-b (AnInter) | C4-ctrl-b (controle) | C3-long | AnInter − controle |
+|---|---|---|---|---|
+| LongEmbed | 69.09 | 58.65 | 57.54 | +10.44 |
+| MLDR-pt, 8k tokens | 76.03 | 74.24 | 75.68 | +1.79 |
+| MTEB-BR Mean22 | 58.89 | 61.83 | 62.32 | -2.94 [-4.57, -1.49] (p = < 0.001) |
+
+**O ganho no contexto longo vem do método:** o AnInter supera o controle no LongEmbed e no MLDR-pt em 8k.
+
+## Estudo de pooling (C3-long, sem treino)
+
+Pesos do C3-long; só muda como o embedding sai do modelo, na inferência. `chunk`: média dos embeddings (EOS) de blocos de 512 ou 2048 tokens, pesada pelo tamanho do bloco. `multi_eos`: uma passada só, com um EOS depois de cada bloco, e média dos estados nesses EOS (cada um resume o texto até ali). `mean`: média de todos os tokens. No `chunk` e no `multi_eos`, textos que cabem num bloco dão o mesmo embedding do EOS. Escolha (fixada antes de rodar): a maior média no dev de agulha, entre as variantes que superam o EOS nele e não perdem no dev curto (média de bitext, retrieval e STS; tolerância de 0,001).
+
+| Variante | dev curto (média) | needle_2k | needle_4k | needle_8k | agulha (média) | Elegível |
+|---|---|---|---|---|---|---|
+| `C3-long` | 0.9764 | 0.7023 | 0.5505 | 0.4697 | 0.5742 | referência (EOS) |
+| `C3-long@mean` | 0.7094 | 0.1326 | 0.1001 | 0.0891 | 0.1073 | não |
+| `C3-long@chunk` | 0.9762 | 0.4359 | 0.2971 | 0.1960 | 0.3097 | não |
+| `C3-long@chunk2048` | 0.9764 | 0.7021 | 0.4790 | 0.3235 | 0.5015 | não |
+| `C3-long@multi_eos` | 0.9764 | 0.4989 | 0.3512 | 0.2482 | 0.3661 | não |
+| `C3-long@multi_eos2048` | 0.9764 | 0.7021 | 0.4808 | 0.3375 | 0.5068 | não |
+
+Nenhuma variante supera o EOS no dev de agulha sem perder no dev curto: o pooling continua o EOS.
 
 ## Sensibilidade à contaminação
 
@@ -266,6 +299,8 @@ No A2, os conjuntos do S2 não têm o mesmo tamanho: S2-real e S2-syn ficaram me
 | C3-long | 0.9756 | 755 | 850.4 |  |
 | C4-anint-a | 0.9597 | 1071 | 397.5 | dev curto + agulha (outra escala) |
 | C4-anint-b | 0.9682 | 1071 | 187.3 | dev curto + agulha (outra escala) |
+| C4-ctrl-a | 0.7984 | 1071 | 478.5 | dev curto + agulha (outra escala) |
+| C4-ctrl-b | 0.7996 | 1071 | 266.7 | dev curto + agulha (outra escala) |
 | B2a | 0.9760 | 937 | 455.2 |  |
 | B2f | 0.9746 | 937 | 682.2 |  |
 | M-C | 0.9779 | — | — | = M-C-base0.75 |

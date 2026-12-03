@@ -323,6 +323,8 @@ A auditoria posterior (`results/embed/contamination/audit.md`) achou textos de t
 | C3-long | 64.78 | 75.68 |
 | C4-anint-a | 61.23 | 75.94 |
 | C4-anint-b | 60.59 | 76.03 |
+| C4-ctrl-a | 63.34 | 74.24 |
+| C4-ctrl-b | 63.27 | 74.24 |
 | M-L | 63.99 | 73.94 |
 | lumi-emb-long | 64.78 | 75.68 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
@@ -361,6 +363,8 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | C3-long | 62.32 [54.30, 69.91] | 0.9756 |  |
 | C4-anint-a | 59.87 [51.70, 67.77] | 0.9597 | dev curto + agulha (outra escala) |
 | C4-anint-b | 58.89 [50.84, 66.77] | 0.9682 | dev curto + agulha (outra escala) |
+| C4-ctrl-a | 61.81 [53.79, 69.45] | 0.7984 | dev curto + agulha (outra escala) |
+| C4-ctrl-b | 61.83 [53.82, 69.47] | 0.7996 | dev curto + agulha (outra escala) |
 | B2a | 61.74 [53.51, 69.50] | 0.9760 |  |
 | B2f | 60.89 [52.71, 68.68] | 0.9746 |  |
 | M-C | 62.41 [54.27, 70.14] | 0.9779 | = M-C-base0.75 |

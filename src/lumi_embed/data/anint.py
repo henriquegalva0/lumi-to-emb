@@ -51,6 +51,14 @@ def seen_ids() -> set[str]:
     return ids
 
 
+def dev_ids() -> set[str]:
+    """Ids dos exemplos de dev: nunca entram num treino. O seen_ids junta treino e dev, e os pares "já vistos"
+    completam a seleção: nos dados do C4-anint e do C4-ctrl, o dev podia entrar assim (DECISIONS.md)."""
+    root = data_dir("sets")
+    return {str(r["id"]) for f in (sorted(root.glob("*/dev.jsonl")) if root.exists() else [])
+            for r in iter_jsonl(f) if r.get("id")}
+
+
 def gap(ex: dict) -> float:
     """Folga do teacher entre o positivo e o melhor outro candidato (o 1º negativo sem filtro)."""
     cands = [x.get("score") for x in (ex.get("naive_negatives") or ex.get("negatives") or []) if isinstance(x, dict)]
@@ -154,7 +162,7 @@ def run_anint(cfg: dict) -> dict:
     s2 = data_dir("sets", "S2", "train.jsonl")
     if not s2.exists():
         raise EmbedError(f"{s2} não existe: rode o mix antes.")
-    seen = seen_ids()
+    seen, held = seen_ids(), dev_ids()
     inputs = [data_dir(f) for f in acfg.get("inputs", ["mined/retrieval.jsonl"])]
     candidates = []
     for p in inputs:
@@ -162,7 +170,7 @@ def run_anint(cfg: dict) -> dict:
             raise EmbedError(f"Entrada ausente: {p}")
         candidates += [{k: ex.get(k) for k in ("id", "task", "query", "positive", "instruction", "negatives",
                                                "naive_negatives", "pos_score", "teacher", "source", "lang")}
-                       for ex in iter_jsonl(p) if eligible(ex, acfg)]
+                       for ex in iter_jsonl(p) if eligible(ex, acfg) and str(ex["id"]) not in held]
     log.info("AnInter: %d pares elegíveis (%d já vistos)", len(candidates),
              sum(str(e["id"]) in seen for e in candidates))
     dcfg = cfg["decontamination"]

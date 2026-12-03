@@ -207,6 +207,13 @@ needle:
   n_needles: 300
   n_backgrounds: 10
 
+# Dev curto difícil (data/harddev.py): consultas que nenhum treino usou e em que o teacher acerta com pouca folga
+# (max_gap), contra os vizinhos minerados de todas elas.
+hard:
+  n_per_component: 500
+  min_per_component: 50
+  max_gap: 0.1
+
 # Treino anti-interferência (data/anint.py; AnInter, EMNLP 2026): respostas de 100 a 250 palavras que o teacher
 # põe em 1º lugar com folga >= min_gap sobre o 2º candidato, emendadas a k outras (janela circular do paper).
 # Pares inéditos primeiro; todos passam pelo índice de contaminação atual. ~30 % de replay curto do S2.

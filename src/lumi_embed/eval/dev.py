@@ -36,6 +36,9 @@ LONG_DISTRACTORS_FILE = "dev_distractors_long.jsonl"
 # Dev de agulha (sets/needle/dev.jsonl, data/needle.py): uma tarefa por comprimento (needle_2k, ...), com os
 # concorrentes no próprio arquivo; documentos codificados com até LONG_MAX_LENGTH tokens, como o longo.
 NEEDLE_PREFIX = "needle_"
+# Dev curto difícil (sets/hard/dev.jsonl, data/harddev.py): até 512 tokens para todos, como no MTEB-BR, e não o
+# max_length de cada modelo.
+HARD_PREFIX, HARD_MAX_LENGTH = "hard_", 512
 
 
 def is_long_task(task: str) -> bool:
@@ -190,7 +193,8 @@ def dev_eval(model, rows: "list[dict] | DevSet", batch_size: int = 64, k: int = 
         if is_long_task(task):  # documentos de até 8k tokens, iguais para todos os modelos comparados
             d = model.encode(doc_inputs, batch_size=max(1, batch_size // 16), max_length=LONG_MAX_LENGTH)
         else:
-            d = model.encode(doc_inputs, batch_size=batch_size)
+            d = model.encode(doc_inputs, batch_size=batch_size,
+                             max_length=HARD_MAX_LENGTH if task.startswith(HARD_PREFIX) else None)
         scores = q @ d.T
         tgt = torch.tensor(targets)
         pos_scores = scores[torch.arange(len(items)), tgt].unsqueeze(1)

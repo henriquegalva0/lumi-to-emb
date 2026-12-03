@@ -557,6 +557,60 @@ def test_long_stage_then_merge_with_short_and_long_dev(tiny_dir, tmp_path, monke
     assert "selected" not in json.loads((sel / "meta.json").read_text())
 
 
+def test_dither_keeps_the_interpolation_unbiased_in_bf16():
+    # Pesos que diferem por um passo do bf16: o arredondamento comum devolveria um dos dois modelos.
+    from lumi_embed.merge.merge import dither
+
+    a = torch.full((200_000,), 0.02, dtype=torch.bfloat16).float()
+    for sign in (1, -1):
+        step = torch.nextafter(a[:1].to(torch.bfloat16), torch.tensor([1.0], dtype=torch.bfloat16)).float() - a[:1]
+        x, b = sign * a, sign * (a + step)
+        out = dither(x + 0.25 * (b - x), "camada")
+        assert out.dtype == torch.bfloat16 and set(out.float().tolist()) == {x[0].item(), b[0].item()}
+        assert abs((out.float() == b).float().mean().item() - 0.25) < 0.01
+        assert torch.equal(out, dither(x + 0.25 * (b - x), "camada"))          # determinístico
+        assert torch.equal(dither(x, "camada").float(), x)                      # peso igual nos dois: intacto
+
+
+def test_interp_merge_selects_by_needle_without_losing_the_hard_dev(tiny_dir, tmp_path, monkeypatch):
+    # Regra do M-A: ganhar na agulha sem perder no dev difícil. O modelo de referência só é avaliado.
+    from lumi_embed.eval import dev as devmod
+    from lumi_embed.merge.run import pick_guarded, run_merge_grid
+    from lumi_embed.utils import ckpt_dir
+
+    def sc(hard, needle):
+        return {"tasks": {"hard_wiki": {"ndcg@10": hard}, "needle_2k": {"ndcg@10": needle}}}
+
+    rule = {"target": "needle_", "guard": "hard_", "ref": "R", "limit": "L", "fraction": 0.2}
+    s = {"R": sc(0.80, 0.5), "L": sc(0.70, 0.9), "x": sc(0.79, 0.6), "y": sc(0.785, 0.7), "z": sc(0.75, 0.8)}
+    assert pick_guarded(s, ["x", "y", "z"], rule) == ("y", True)        # z passa da guarda (0,78)
+    assert pick_guarded(s, ["z"], rule) == ("z", False)                 # nenhuma elegível: fica marcada
+    assert pick_guarded({**s, "w": sc(0.81, 0.4)}, ["w", "z"], rule) == ("w", False)  # não ganha na agulha
+
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    seen = []
+    real = LumiEmbedder.encode
+    monkeypatch.setattr(LumiEmbedder, "encode", lambda self, texts, **kw: (
+        seen.append(kw.get("max_length")), real(self, texts, **kw))[1])
+    for i, c in enumerate(("R", "A", "B")):
+        m = LumiEmbedder.from_pretrained(str(tiny_dir), dtype=torch.float32, use_hub_kernels=False)
+        for p in m.parameters():
+            p.data += 0.01 * i
+        save_embedder(m, ckpt_dir(c) / "model", meta={"seed": 0}, dtype=torch.float32)
+    for name, tasks in (("hard", ["hard_wiki"]), ("needle", ["needle_2k"])):
+        f = tmp_path / "data/embed/sets" / name / "dev.jsonl"
+        f.parent.mkdir(parents=True)
+        f.write_text("".join(json.dumps({"task": t, "query": f"pergunta {i}", "positive": f"texto número {i}",
+                                         "negatives": [{"text": f"outro {i}"}]}) + "\n" for t in tasks for i in range(4)))
+    rep = run_merge_grid({"name": "M-A", "candidates": ["A", "B"], "refs": ["R"], "avg": False,
+                          "interp_pairs": [["A", "B"]], "interp_t": [0.5], "dev": ["sets/hard/dev.jsonl", "sets/needle/dev.jsonl"],
+                          "select": {**rule, "ref": "R", "limit": "B"}})
+    assert set(rep["dev"]) == {"R", "A", "B", "M-A-interp-A-B-t0.5"} and rep["selected"] == "M-A-interp-A-B-t0.5"
+    assert isinstance(rep["eligible"], bool) and rep["best_individual"] in ("A", "B")
+    assert (ckpt_dir("M-A") / "model" / "lumi_embed.json").exists()
+    assert devmod.HARD_MAX_LENGTH in seen and devmod.LONG_MAX_LENGTH in seen
+
+
 def test_merge_fails_early_without_disk_space(tiny_dir, tmp_path, monkeypatch):
     # Disco cheio: o merge M-L caiu no fim, depois de 1h29m. Agora falha antes de gravar qualquer versão.
     import collections

@@ -204,7 +204,8 @@ def test_mix_only_long_adds_replay_without_touching_other_sets(data_cfg, tmp_pat
         {"sets": {"S2/train": {"hits": [{"id": i, "field": "positive", "tasks": ["Quati"]} for i in s2_ids[:50]]}}}))
     cfg["mix"]["long"] = {"replay_s2": 0.3}
     from lumi_embed.eval import dev as devmod
-    assert set(mixmod.DISTRACTOR_CACHES) == {devmod.DISTRACTORS_FILE, devmod.LONG_DISTRACTORS_FILE, "needle/dev.jsonl"}
+    assert set(mixmod.DISTRACTOR_CACHES) == {devmod.DISTRACTORS_FILE, devmod.LONG_DISTRACTORS_FILE, "needle/dev.jsonl",
+                                             "hard/dev.jsonl"}
     for fname in mixmod.DISTRACTOR_CACHES:  # caches e dev de agulha de um dev anterior
         (sets / fname).parent.mkdir(parents=True, exist_ok=True)
         (sets / fname).write_text('{"task": "x", "text": "y"}\n')
@@ -319,6 +320,38 @@ def test_anint_windows_selection_and_stages(tmp_path, monkeypatch):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text("".join(json.dumps({"id": i}) + "\n" for i in ids))
     assert an.seen_ids() == {"a", "b", "c"}                                          # sem os derivados
+    assert an.dev_ids() == {"c", "y"}                     # nunca entram no treino, nem como "já vistos"
+
+
+def test_hard_dev_uses_untrained_pairs_the_teacher_finds_close(tmp_path, monkeypatch):
+    # Dev difícil: só pares fora de qualquer treino (no AnInter, pelo id de origem), com o positivo em 1º no
+    # teacher e pouca folga. Os concorrentes são os vizinhos minerados; textos contaminados ficam de fora.
+    from lumi_embed.data import harddev as hd
+
+    def ex(i, gap=0.05, ds="wikipedia_pt", rank=1, task="retrieval"):
+        return {"id": f"m{i}", "task": task, "query": f"q{i}", "positive": f"p{i}", "pos_score": 0.8, "instruction": "I",
+                "naive_negatives": [{"text": f"n{i}", "score": round(0.8 - gap, 4)}],
+                "negatives": [{"text": f"n{i}", "score": 0.7}, {"text": f"k{i}", "score": 0.6}],
+                "teacher": {"rank_pos": rank}, "source": {"dataset": ds}}
+
+    mined = [ex(i) for i in range(6)] + [ex(6, ds="mmarco_pt")]
+    mined += [ex(20, gap=0.3), ex(21, rank=2), ex(22, ds="gooaq"), ex(23, task="sts")]
+    rows = hd.build_hard_dev(mined, {"m0"}, {"p1"}, lambda t: t == "k2", n=2, max_gap=0.1)
+    assert {r["task"] for r in rows} == {"hard_wiki", "hard_mmarco"} and len(rows) == 3
+    assert {r["id"] for r in rows} <= {"m3", "m4", "m5", "m6"}
+    assert all([x["text"] for x in r["negatives"]] == [f"n{r['id'][1:]}", f"k{r['id'][1:]}"] for r in rows)
+
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    files = {"S2/train": [{"id": "a"}], "S2/dev": [{"id": "m1"}, {"id": "m2"}],
+             "needle/dev": [{"id": "needle_2k-m1", "source": {"needle_of": "m1"}}],
+             "anint-a/train": [{"id": "anint-m1", "gold": 0, "source": {"of": "m1"}}, {"id": "s9", "source": {}}]}
+    for name, rs in files.items():
+        f = tmp_path / "data/embed/sets" / f"{name}.jsonl"
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text("".join(json.dumps(r) + "\n" for r in rs))
+    assert hd.trained_ids() == {"a", "m1", "s9"}
+    assert hd.anint_overlap() == {"pares_do_aninter": 1, "S2/dev": 2, "S2/dev no AnInter": 1,
+                                  "needle/dev": 1, "needle/dev no AnInter": 1}
 
 
 def test_mmarco_samples_only_queries_with_triples(data_cfg, tmp_path, monkeypatch):

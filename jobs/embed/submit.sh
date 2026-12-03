@@ -34,6 +34,7 @@ case "$STEP" in
   mix|report)              profile=cpu; hours=2; mem=32g ;;
   needle)                  profile=cpu; hours=1; mem=16g ;;   # só o tokenizer; lê os dois devs
   anint)                   profile=cpu; hours=4; mem=64g ;;   # índice de contaminação + pares minerados
+  hard)                    profile=cpu; hours=4; mem=64g ;;   # dev difícil + dev curto em 5 modelos (classe menor)
   publish|card)            profile=cpu; hours=3; mem=16g; cpus=2 ;;
   hubcheck)                profile=cpu; hours=2; mem=48g ;;   # classe menor; baixa ~7 GB do Hub
   check|export-base|verify) hours=2 ;;

@@ -2,6 +2,7 @@
 
 - linear:   θ = Σ w_i θ_i  (Σ w_i = 1; pesos iguais por padrão) [10]
 - slerp:    interpolação esférica tensor a tensor entre dois checkpoints [9][22]
+- interp:   θ(t) = (1 − t) θa + t θb, entre um checkpoint e outro treinado a partir dele
 - base:     θ(λ) = (1 − λ) θ0 + λ θc, com θ0 = âncora (R0 = lumi-4b exportado, ou pós-S0) [12]
 
 Só se mesclam checkpoints do mesmo trilho (mesma direção e pooling) e com os mesmos
@@ -14,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import shutil
+import zlib
 from collections.abc import Callable
 from pathlib import Path
 
@@ -40,6 +42,18 @@ def slerp(t: float, a: torch.Tensor, b: torch.Tensor, eps: float = 1e-8) -> torc
     so = torch.sin(om)
     out = (torch.sin((1 - t) * om) / so) * a.float() + (torch.sin(t * om) / so) * b.float()
     return out.to(a.dtype)
+
+
+def dither(x: torch.Tensor, key: str) -> torch.Tensor:
+    """float32 → bf16 com arredondamento estocástico: sobe com probabilidade igual à fração, então a média é exata.
+
+    Entre um modelo e o seu fine-tune, muitos pesos diferem por um único passo do bf16. No arredondamento comum,
+    25 % do caminho voltaria ao primeiro modelo e 75 % viraria o segundo, e a grade não mediria nada no meio.
+    Pesos iguais nos dois ficam intactos; a semente sai do nome do tensor (o merge continua determinístico)."""
+    g = torch.Generator().manual_seed(zlib.crc32(key.encode()))
+    bits = x.float().contiguous().view(torch.int32)
+    r = torch.randint(0, 1 << 16, x.shape, generator=g, dtype=torch.int32)
+    return ((bits + r) & ~0xFFFF).view(torch.float32).to(torch.bfloat16)
 
 
 class _Reader:
@@ -78,7 +92,8 @@ def check_compatible(paths: list[Path]) -> None:
 
 
 def merge_tensors(paths: list[Path], combine: Callable[[list[torch.Tensor]], torch.Tensor], out: Path,
-                  recipe: dict, out_dtype: torch.dtype = torch.bfloat16, shard_bytes: int = 4 << 30) -> Path:
+                  recipe: dict, out_dtype: torch.dtype = torch.bfloat16, shard_bytes: int = 4 << 30,
+                  round_fn: Callable[[torch.Tensor, str], torch.Tensor] | None = None) -> Path:
     from safetensors.torch import save_file
 
     paths = [Path(p) for p in paths]
@@ -109,7 +124,8 @@ def merge_tensors(paths: list[Path], combine: Callable[[list[torch.Tensor]], tor
     for k in keys:
         ts = [r.get(k) for r in readers]
         if ts[0].is_floating_point():
-            merged = combine([t.float() for t in ts]).to(out_dtype)
+            merged = combine([t.float() for t in ts])
+            merged = round_fn(merged, k) if round_fn else merged.to(out_dtype)
         else:
             merged = ts[0]
         shard[k] = merged.contiguous()
@@ -148,6 +164,11 @@ def linear(paths: list[Path], out: Path, weights: list[float] | None = None, rec
 def slerp_merge(a: Path, b: Path, t: float, out: Path, recipe: dict | None = None) -> Path:
     return merge_tensors([a, b], lambda ts: slerp(t, ts[0], ts[1]), out,
                          {**(recipe or {}), "method": "slerp", "t": t, "inputs": [str(a), str(b)]})
+
+
+def interp(a: Path, b: Path, t: float, out: Path, recipe: dict | None = None) -> Path:
+    return merge_tensors([a, b], lambda ts: ts[0] + t * (ts[1] - ts[0]), out,
+                         {**(recipe or {}), "method": "interp", "t": t, "inputs": [str(a), str(b)]}, round_fn=dither)
 
 
 def base_interp(base: Path, ckpt: Path, lam: float, out: Path, recipe: dict | None = None) -> Path:

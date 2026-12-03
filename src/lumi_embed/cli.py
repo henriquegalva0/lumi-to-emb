@@ -25,7 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("data", help="pipeline de dados")
-    p.add_argument("step", choices=["sources", "synth", "decontam", "audit", "mine", "mix", "needle", "anint"])
+    p.add_argument("step", choices=["sources", "synth", "decontam", "audit", "mine", "mix", "needle", "anint", "hard"])
     p.add_argument("--only", default=None, help="sources/mix: lista separada por vírgulas (mix: conjuntos a gravar)")
     p.add_argument("--generator", default=None, help="synth: chave do gerador (configs/embed/data.yaml)")
 
@@ -104,6 +104,10 @@ def main(argv: list[str] | None = None) -> int:
                 from .data.anint import run_anint
 
                 run_anint(cfg)
+            elif args.step == "hard":
+                from .data.harddev import run_hard_dev
+
+                run_hard_dev(cfg)
         elif args.cmd == "export-base":
             from .verify import export_base
 
