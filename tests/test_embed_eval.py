@@ -282,7 +282,7 @@ def test_highlights_and_figures_come_from_result_files(tmp_path, monkeypatch):
     assert "| MTEB-BR (22 tarefas nativas em PT-BR) | **" in out and "30.00 do Lumi-4B sem treino" in out
     assert "| HateBR | Classificação | **62.00** | 50.00 | +12.00 | ✓ |" in out   # > 4B e > 8B
     assert "| Quati |" not in out                           # perde para o 4B: fica fora da lista
-    assert "O contexto longo não custou nada" in out         # lumi-emb-long − lumi-emb sem diferença
+    assert "Textos curtos quase iguais" in out         # lumi-emb-long − lumi-emb sem diferença
     card = (tmp_path / "docs" / "huggingface" / "README.md").read_text()
     assert "HateBR" in card and "<picture>" not in card     # no card, imagens simples (docs/figures/)
     figs = tmp_path / "docs" / "embed" / "figures"

@@ -33,24 +33,25 @@ datasets:
 
 # Lumi-Embed (lumi-4b-embedding)
 
-**Um modelo de embeddings para português brasileiro, construído sobre o [Lumi-4B](https://huggingface.co/ceia-research/lumi-4b), um LLM híbrido Mamba-2 + atenção.** O modelo publicado (branch `main`) é o **lumi-emb-long**. Ele lê documentos inteiros de até 8k tokens, foi treinado com dados em PT-BR nativo e foi avaliado com o mesmo protocolo dos modelos comparados. Todas as tabelas e figuras deste card são geradas direto dos arquivos de avaliação.
+**Um modelo de embeddings para português brasileiro com foco em contexto longo, construído sobre o [Lumi-4B](https://huggingface.co/ceia-research/lumi-4b), um LLM híbrido Mamba-2 + atenção.** O modelo publicado (branch `main`) é o **lumi-emb-long**. O foco dele é o contexto longo, e ele também vai bem em textos curtos. Ele lê documentos inteiros de até 8k tokens, foi treinado com dados em PT-BR nativo e foi avaliado com o mesmo protocolo dos modelos comparados. Todas as tabelas e figuras deste card são geradas direto dos arquivos de avaliação.
 
-- **Documentos longos:** no MLDR-pt, ler o documento inteiro (até 8k tokens) dá 75,68 de nDCG@10, contra 47,88 do modelo antes do estágio longo.
-- **MTEB-BR (22 tarefas nativas):** 62,32. É o dobro do Lumi-4B sem treino (30,65) e empata estatisticamente com o multilingual-e5-large-instruct e o Qwen3-Embedding-0.6B.
-- **Onde ele se destaca:** maior média em classificação entre os modelos comparados e retrieval acima do Qwen3-Embedding-4B, de mesmo porte. Ele supera esse modelo em 10 das 22 tarefas do MTEB-BR.
+- **Documentos longos:** no MLDR-pt, ler o documento inteiro (até 8k tokens) dá 76,00 de nDCG@10, contra 47,88 do modelo antes do estágio longo.
+- **Textos curtos (MTEB-BR, 22 tarefas nativas):** 62,13. É o dobro do Lumi-4B sem treino (30,65) e empata estatisticamente com o multilingual-e5-large-instruct e o Qwen3-Embedding-0.6B.
+- **Onde ele se destaca:** maior média em classificação entre os modelos comparados. Ele supera o Qwen3-Embedding-4B, de mesmo porte, em 9 das 22 tarefas do MTEB-BR.
 - **Versão curta:** o **lumi-emb**, treinado só com até 512 tokens, continua disponível em `revision="lumi-emb"`.
 
-**English summary.** Lumi-Embed turns [Lumi-4B](https://huggingface.co/ceia-research/lumi-4b), a 4B hybrid Mamba-2 + attention LLM for Brazilian Portuguese, into a text-embedding model for search and RAG. The released model, **lumi-emb-long**, reads whole documents of up to 8k tokens. It was built with:
+**English summary.** Lumi-Embed turns [Lumi-4B](https://huggingface.co/ceia-research/lumi-4b), a 4B hybrid Mamba-2 + attention LLM for Brazilian Portuguese, into a text-embedding model for search and RAG. The released model, **lumi-emb-long**, reads whole documents of up to 8k tokens. Its focus is long context, and it also performs well on short texts. It was built with:
 
 - last-token (EOS) pooling;
 - staged contrastive LoRA training: a weakly supervised stage, a supervised stage with positive-aware hard negatives, and a 2k → 4k → 8k long-context stage with short-text replay;
+- weight interpolation with an anti-interference stage, which trains the model to find a passage spliced among others;
 - native PT-BR synthetic data from three open generators, plus natural pairs;
 - checkpoints and merges selected on a held-out dev set, never on test data.
 
 **Results:**
-- MLDR-pt with whole documents up to 8k tokens: 75.68, up from 47.88 before the long stage.
-- MTEB-BR, 22 native PT-BR tasks: 62.32. That is twice the untrained backbone (30.65), and statistically tied with multilingual-e5-large-instruct and Qwen3-Embedding-0.6B.
-- The highest classification average among the compared models, and retrieval above Qwen3-Embedding-4B.
+- MLDR-pt with whole documents up to 8k tokens: 76.00, up from 47.88 before the long stages.
+- MTEB-BR, 22 native PT-BR tasks: 62.13. That is twice the untrained backbone (30.65), and statistically tied with multilingual-e5-large-instruct and Qwen3-Embedding-0.6B.
+- The highest classification average among the compared models.
 - Ablations: the two-stage recipe and positive-aware hard-negative filtering each add more than one point; making the hybrid bidirectional does not help.
 - Still behind Qwen3-Embedding-4B on average (clustering, STS) and beyond 8k tokens.
 
@@ -76,36 +77,32 @@ Os termos técnicos estão explicados no [glossário](#glossário).
 <!-- HIGHLIGHTS:START -->
 |  | lumi-emb-long | Comparação |
 |---|---|---|
-| Documentos longos em PT (MLDR-pt, até 8k tokens) | **75.68** | 47.88 sem o estágio longo (+27.80); 64.78 lendo só os primeiros 512 tokens |
-| MTEB-BR (22 tarefas nativas em PT-BR) | **62.32** | 30.65 do Lumi-4B sem treino |
+| Documentos longos em PT (MLDR-pt, até 8k tokens) | **76.00** | 47.88 sem o estágio longo (+28.12); 64.39 lendo só os primeiros 512 tokens |
+| MTEB-BR (22 tarefas nativas em PT-BR) | **62.13** | 30.65 do Lumi-4B sem treino |
 | Classificação no MTEB-BR (4 tarefas) | **67.73** | maior média entre os 5 modelos comparados (depois: Qwen3-Embedding-8B, 67.13) |
-| Retrieval no MTEB-BR (6 tarefas) | **62.45** | acima do Qwen3-Embedding-4B, de mesmo porte (62.29) |
-| Retrieval no MTEB-PT | **77.75** | acima do Qwen3-Embedding-4B, de mesmo porte (77.14) |
-| Reranking no MTEB-PT | **84.68** | acima do Qwen3-Embedding-4B, de mesmo porte (84.56) |
 
 ![MLDR-pt: nDCG@10 em 512 tokens e com o documento inteiro (até 8k)](docs/figures/mldr-pt-light.png)
 
-- **Empate estatístico** na média do MTEB-BR com Qwen3-Embedding-0.6B (Δ +0.65, p = 0.600) e multilingual-e5-large-instruct (Δ -1.33, p = 0.297).
-- **O contexto longo não custou nada nos textos curtos:** lumi-emb-long − lumi-emb = -0.09 no MTEB-BR (p = 0.705).
+- **Empate estatístico** na média do MTEB-BR com Qwen3-Embedding-0.6B (Δ +0.46, p = 0.689) e multilingual-e5-large-instruct (Δ -1.52, p = 0.218).
+- **Textos curtos quase iguais à versão curta:** lumi-emb-long − lumi-emb = -0.27 no MTEB-BR (p = 0.305).
 
 ### Onde ele se destaca
 
 ![MTEB-BR por categoria: lumi-emb-long, Qwen3-Embedding-4B e Qwen3-Embedding-8B](docs/figures/mteb-br-categories-light.png)
 
-Nas tarefas abaixo (10 das 22 do MTEB-BR), o lumi-emb-long supera o Qwen3-Embedding-4B, um Transformer de mesmo porte, e as marcadas com ✓ superam também o Qwen3-Embedding-8B, com o dobro de parâmetros.
+Nas tarefas abaixo (9 das 22 do MTEB-BR), o lumi-emb-long supera o Qwen3-Embedding-4B, um Transformer de mesmo porte, e as marcadas com ✓ superam também o Qwen3-Embedding-8B, com o dobro de parâmetros.
 
 | Tarefa | Categoria | lumi-emb-long | Qwen3-Embedding-4B | Δ | > 8B |
 |---|---|---|---|---|---|
-| PortuLexRRIP | Classificação | **40.53** | 33.09 | +7.44 | ✓ |
-| ToxSynPT | Classificação | **90.37** | 85.18 | +5.19 | ✓ |
-| JurisTCUClusteringP2P | Clusterização | **32.63** | 28.27 | +4.36 |  |
-| FaqBacenRetrieval | Retrieval | **68.03** | 64.42 | +3.61 | ✓ |
-| MedPTRetrieval | Retrieval | **80.39** | 77.62 | +2.77 |  |
-| HateBR | Classificação | **85.56** | 82.81 | +2.75 |  |
-| FaQuADIR | Retrieval | **82.74** | 80.70 | +2.04 |  |
-| Quati | Retrieval | **61.52** | 60.76 | +0.76 |  |
-| FactckBrClassification | Classificação | **54.48** | 53.75 | +0.73 |  |
-| QuatiReranking | Reranking | **60.77** | 60.57 | +0.20 |  |
+| PortuLexRRIP | Classificação | **40.80** | 33.09 | +7.71 | ✓ |
+| ToxSynPT | Classificação | **90.42** | 85.18 | +5.24 | ✓ |
+| JurisTCUClusteringP2P | Clusterização | **31.94** | 28.27 | +3.67 |  |
+| FaqBacenRetrieval | Retrieval | **67.19** | 64.42 | +2.77 | ✓ |
+| HateBR | Classificação | **85.49** | 82.81 | +2.68 |  |
+| MedPTRetrieval | Retrieval | **79.53** | 77.62 | +1.91 |  |
+| FaQuADIR | Retrieval | **82.05** | 80.70 | +1.35 |  |
+| FactckBrClassification | Classificação | **54.21** | 53.75 | +0.46 |  |
+| Quati | Retrieval | **60.81** | 60.76 | +0.05 |  |
 
 ![MTEB-BR: média das 22 tarefas por modelo](docs/figures/mteb-br-ranking-light.png)
 
@@ -124,7 +121,7 @@ O estágio longo treinou com documentos de até 8k tokens. Nessa faixa, o modelo
 | Backbone | [`ceia-research/lumi-4b`](https://huggingface.co/ceia-research/lumi-4b) (revisão `27b30f4`): 42 camadas, das quais 21 Mamba-2, 17 MLP e 4 de atenção; sem RoPE; derivado do Nemotron 3 Nano 4B |
 | Embedding | estado oculto do último token (`</s>`), depois da normalização final; L2; similaridade de cosseno; dimensão 3136 |
 | Formato | query: `Instruct: {instrução}\nQuery: {query}</s>`; documento: `{texto}</s>`, sem instrução |
-| Modelo publicado | `lumi-emb-long` = C3-long: o lumi-emb depois do estágio longo (LoRA, currículo 2k → 4k → 8k), escolhido no dev contra o merge M-L |
+| Modelo publicado | `lumi-emb-long` = M-A: 0,75 × C3-long (o lumi-emb depois do estágio longo, com currículo 2k → 4k → 8k) + 0,25 × C4-anint-b (o C3-long depois do treino anti-interferência) |
 | Versão curta | `lumi-emb` (`revision="lumi-emb"`) = M-C-base0.75: 0,75 × média de cinco checkpoints do S2 (C2, C2-real, C2-syn, C2-s2, C2-s3) + 0,25 × Lumi-4B sem treino (R0) |
 | Comprimento | treinado com até 512 tokens (S1/S2) e depois com 2k → 4k → 8k (S-long); **para RAG, use trechos de até 8k tokens** |
 | Idiomas | português brasileiro (principal) e inglês |
@@ -212,7 +209,9 @@ Cada checkpoint é definido pelos eixos da Tabela 4 do [plano](https://github.co
 | C2-real / C2-syn | C1 | C / EOS | S2 | só real / só sintético | 4, PercPos | Valor de cada tipo de dado (A2) |
 | C2-nohn / C2-naivehn / C2-ib | C1 | C / EOS | S2 | misto | batch / top-k ingênuo / 4 + batch | Negativos e perda (A3, A4) |
 | C2-direct | lumi-4b | C / EOS | S2 direto | misto | 4, PercPos | O S1 é necessário? (A1) |
-| **C3-long** | lumi-emb | C / EOS | S-long (2k→4k→8k) | documentos longos + 30 % de replay do S2 | 4, PercPos | **Modelo publicado** (lumi-emb-long) |
+| **C3-long** | lumi-emb | C / EOS | S-long (2k→4k→8k) | documentos longos + 30 % de replay do S2 | 4, PercPos | Estágio de contexto longo |
+| C4-anint-a → C4-anint-b | C3-long | C / EOS | AnInter | respostas emendadas a outras + 30 % de replay do S2 | batch | Achar um trecho entre textos sem relação |
+| **M-A** | C3-long + C4-anint-b | C / EOS | interpolação (t = 0,25) | — | — | **Modelo publicado** (lumi-emb-long) |
 | B0a / B0f | lumi-4b | Ba / Bf | MNTP | texto cru | — | A adaptação bidirecional funciona num híbrido? |
 | B1a/f → B2a/f | B0 | B / média | S1 → S2 | como C1/C2 | como C1/C2 | Bidirecional (A5) |
 | M-C / M-B | ver abaixo | C / B | merge | — | — | O merge supera o melhor individual? (A9) |
@@ -228,7 +227,9 @@ Ba deixa só as 4 camadas de atenção bidirecionais, com as camadas Mamba causa
 
 A escolha é feita no dev, nunca nos testes. O melhor no dev vira o lumi-emb. Ele fica no branch `lumi-emb` e no branch `M-C`, com a receita no `meta.json`; as notas de todos os candidatos no dev estão na tabela "Grade do merge M-C", abaixo, e no [RESULTS.md](https://github.com/henriquegalva0/lumi-to-emb/blob/main/docs/embed/RESULTS.md). O escolhido foi o **M-C-base0.75**, com nDCG@10 de 0,9779 no dev, contra 0,9771 do melhor checkpoint individual (C2-real). Nos benchmarks, ele ficou 0,44 ponto acima do C2 no MTEB-BR (p = 0,074 no bootstrap por tarefa) e 0,58 acima da média das três sementes do C2, cujo desvio-padrão é 0,13.
 
-**Estágio longo e merge M-L.** O C3-long parte do lumi-emb e treina com documentos de 2k, depois 4k e depois 8k tokens, com 30 % de exemplos curtos do S2 repetidos. O dev soma uma tarefa longa (300 consultas e 1.000 documentos longos como distratores) às tarefas curtas. O M-L faz a grade entre o C3-long e o lumi-emb (média e SLERP com t ∈ {0,25; 0,5; 0,75}), escolhida pela mesma regra no dev curto + longo. A melhor versão, **M-L-slerp-C3-long-lumi-emb-t0.25**, empatou com o C3-long na média do dev (0,9756) e teve menos votos Borda (7,5 contra 8,5). No empate, decide o Borda, então o **C3-long** é o lumi-emb-long, no `main`. Até 30/11/2026, o `main` tinha esse merge, porque a regra antiga dava todo empate ao merge. O C3-long fica acima dele nos documentos longos (75,68 contra 73,94 no MLDR-pt em 8k) e empata nos curtos (−0,16 no MTEB-BR, p = 0,175); detalhes no [DECISIONS.md](https://github.com/henriquegalva0/lumi-to-emb/blob/main/docs/embed/DECISIONS.md).
+**Estágio longo e merge M-L.** O C3-long parte do lumi-emb e treina com documentos de 2k, depois 4k e depois 8k tokens, com 30 % de exemplos curtos do S2 repetidos. O dev soma uma tarefa longa (300 consultas e 1.000 documentos longos como distratores) às tarefas curtas. O M-L faz a grade entre o C3-long e o lumi-emb (média e SLERP com t ∈ {0,25; 0,5; 0,75}), escolhida pela mesma regra no dev curto + longo. A melhor versão, **M-L-slerp-C3-long-lumi-emb-t0.25**, empatou com o C3-long na média do dev (0,9756) e teve menos votos Borda (7,5 contra 8,5). No empate, decide o Borda, então o **C3-long** foi o lumi-emb-long, no `main`, de 30/11/2026 até a troca pelo M-A (abaixo). Antes disso, o `main` tinha o M-L, porque a regra antiga dava todo empate ao merge. O C3-long fica acima dele nos documentos longos (75,68 contra 73,94 no MLDR-pt em 8k) e empata nos curtos (−0,16 no MTEB-BR, p = 0,175); detalhes no [DECISIONS.md](https://github.com/henriquegalva0/lumi-to-emb/blob/main/docs/embed/DECISIONS.md).
+
+**AnInter e interpolação M-A.** O AnInter parte do C3-long e treina o modelo a achar uma resposta emendada entre outros textos. Sozinho, ele sobe muito no contexto longo (LongEmbed 69,09 contra 57,54), mas perde nos textos curtos (MTEB-BR 58,89 contra 62,32). O M-A fica com 25 % dele e 75 % do C3-long. A proporção foi escolhida no dev, e o M-A passou no critério fixado antes dos testes para virar o lumi-emb-long: LongEmbed 61,23, MLDR-pt em 8k 76,00 (contra 75,68) e MTEB-BR 62,13, sem perda significativa na média (p = 0,240). Nas tarefas de busca e reranking de textos curtos, ele fica 0,78 ponto abaixo do C3-long.
 
 ## Dados
 
@@ -263,7 +264,7 @@ Notas × 100, geradas pelos arquivos de avaliação ([tabelas completas](https:/
 
 | Modelo | Mean22 [IC 95%] | Classificação (4) | Multilabel (1) | Pares (2) | STS (2) | Clust. (5) | Retrieval (6) | Reranking (2) |
 |---|---|---|---|---|---|---|---|---|
-| **lumi-emb-long** (este trabalho) | 62.32 [54.30, 69.91] | 67.7 | 30.0 | 84.0 | 73.1 | 53.0 | 62.4 | 58.1 |
+| **lumi-emb-long** (este trabalho) | 62.13 [54.18, 69.72] | 67.7 | 30.1 | 84.0 | 72.9 | 53.5 | 61.7 | 57.1 |
 | **lumi-emb** (este trabalho) | 62.41 [54.27, 70.14] | 67.3 | 29.6 | 85.0 | 74.8 | 52.9 | 62.2 | 58.4 |
 | Qwen3-Embedding-8B | 67.35 [59.41, 74.86] | 67.1 | 39.0 | 88.2 | 81.2 | 65.3 | 64.8 | 60.1 |
 | Qwen3-Embedding-4B | 65.53 [57.33, 73.25] | 63.7 | 36.5 | 87.2 | 80.6 | 64.9 | 62.3 | 58.2 |
@@ -275,17 +276,17 @@ Notas × 100, geradas pelos arquivos de avaliação ([tabelas completas](https:/
 
 | Comparação | Δ Mean22 [IC 95%] | p | Vitórias (tarefas) |
 |---|---|---|---|
-| lumi-emb-long − Qwen3-Embedding-4B | -3.21 [-6.35, -0.27] | 0.031 | 10/22 |
-| lumi-emb-long − Qwen3-Embedding-8B | -5.03 [-7.61, -2.58] | < 0.001 | 3/22 |
-| lumi-emb-long − Qwen3-Embedding-0.6B | +0.65 [-1.97, +3.13] | 0.600 | 13/22 |
-| lumi-emb-long − multilingual-e5-large-instruct | -1.33 [-3.86, +1.10] | 0.297 | 10/22 |
-| lumi-emb-long − lumi-emb | -0.09 [-0.50, +0.32] | 0.705 | 10/22 |
+| lumi-emb-long − Qwen3-Embedding-4B | -3.40 [-6.35, -0.61] | 0.017 | 9/22 |
+| lumi-emb-long − Qwen3-Embedding-8B | -5.22 [-7.57, -2.90] | < 0.001 | 3/22 |
+| lumi-emb-long − Qwen3-Embedding-0.6B | +0.46 [-1.99, +2.78] | 0.689 | 13/22 |
+| lumi-emb-long − multilingual-e5-large-instruct | -1.52 [-3.97, +0.87] | 0.218 | 10/22 |
+| lumi-emb-long − lumi-emb | -0.27 [-0.79, +0.23] | 0.305 | 10/22 |
 
 #### MTEB-PT (por família)
 
 | Modelo | PT STS | PT Cls | PT Ret | PT Rer |
 |---|---|---|---|---|
-| **lumi-emb-long** (este trabalho) | 78.5 | 56.3 | 77.7 | 84.7 |
+| **lumi-emb-long** (este trabalho) | 78.3 | 56.7 | 77.1 | 84.3 |
 | **lumi-emb** (este trabalho) | 79.5 | 55.4 | 77.8 | 85.4 |
 | Qwen3-Embedding-8B | 84.7 | 62.6 | 78.9 | 86.0 |
 | Qwen3-Embedding-4B | 83.9 | 58.2 | 77.1 | 84.6 |
@@ -297,7 +298,7 @@ Notas × 100, geradas pelos arquivos de avaliação ([tabelas completas](https:/
 
 | Modelo | MMTEB | MTEB eng v2 | LongEmbed |
 |---|---|---|---|
-| **lumi-emb-long** (este trabalho) | — | — | 57.54 |
+| **lumi-emb-long** (este trabalho) | — | — | 61.23 |
 | **lumi-emb** (este trabalho) | — | 63.30 | 47.50 |
 | Qwen3-Embedding-4B | — | — | 80.12 |
 
@@ -307,13 +308,13 @@ A auditoria posterior (`results/embed/contamination/audit.md`) achou textos de t
 
 | Modelo | Mean22 | Mean18 (sem as 4) | lumi-emb-long − modelo (22) | lumi-emb-long − modelo (18) | p (18) |
 |---|---|---|---|---|---|
-| lumi-emb-long | 62.32 | 63.53 | — | — | — |
-| lumi-emb | 62.41 | 63.79 | -0.09 | -0.26 [-0.71, +0.20] | 0.283 |
-| C2 | 61.97 | 63.28 | +0.35 | +0.25 [-0.29, +0.81] | 0.366 |
-| Qwen3-Embedding-4B | 65.53 | 67.27 | -3.21 | -3.73 [-7.46, -0.20] | 0.039 |
-| Qwen3-Embedding-8B | 67.35 | 68.85 | -5.03 | -5.32 [-8.33, -2.45] | < 0.001 |
-| Qwen3-Embedding-0.6B | 61.67 | 63.15 | +0.65 | +0.38 [-2.73, +3.35] | 0.787 |
-| multilingual-e5-large-instruct | 63.65 | 65.89 | -1.33 | -2.36 [-5.20, +0.54] | 0.110 |
+| lumi-emb-long | 62.13 | 63.42 | — | — | — |
+| lumi-emb | 62.41 | 63.79 | -0.27 | -0.37 [-0.97, +0.23] | 0.235 |
+| C2 | 61.97 | 63.28 | +0.17 | +0.14 [-0.60, +0.94] | 0.725 |
+| Qwen3-Embedding-4B | 65.53 | 67.27 | -3.40 | -3.85 [-7.39, -0.43] | 0.027 |
+| Qwen3-Embedding-8B | 67.35 | 68.85 | -5.22 | -5.43 [-8.22, -2.71] | < 0.001 |
+| Qwen3-Embedding-0.6B | 61.67 | 63.15 | +0.46 | +0.27 [-2.66, +3.09] | 0.829 |
+| multilingual-e5-large-instruct | 63.65 | 65.89 | -1.52 | -2.47 [-5.25, +0.37] | 0.091 |
 
 #### MLDR-pt com documentos de até 8k tokens
 
@@ -328,7 +329,7 @@ A auditoria posterior (`results/embed/contamination/audit.md`) achou textos de t
 | M-A | 64.39 | 76.00 |
 | M-A0 | 62.74 | 62.74 |
 | M-L | 63.99 | 73.94 |
-| lumi-emb-long | 64.78 | 75.68 |
+| lumi-emb-long | 64.39 | 76.00 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
 
 MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). No MTEB-PT ele é avaliado com 512 tokens, como todo o protocolo; aqui, também com os documentos em até 8k tokens.
@@ -339,10 +340,12 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 |---|---|---|---|---|---|---|---|---|---|
 | lumi-emb | Passkey | 96 | 96 | 100 | 100 | 100 | 100 | 66 | 48 |
 | lumi-emb | Needle | 80 | 82 | 72 | 78 | 50 | 22 | 0 | 4 |
+| C3-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
+| C3-long | Needle | 88 | 86 | 88 | 90 | 82 | 48 | 2 | 4 |
 | M-L | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 92 | 50 |
 | M-L | Needle | 86 | 86 | 86 | 90 | 78 | 40 | 2 | 4 |
-| lumi-emb-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
-| lumi-emb-long | Needle | 88 | 86 | 88 | 90 | 82 | 48 | 2 | 4 |
+| lumi-emb-long | Passkey | 98 | 96 | 100 | 100 | 100 | 100 | 100 | 48 |
+| lumi-emb-long | Needle | 92 | 94 | 88 | 90 | 90 | 72 | 8 | 4 |
 | Qwen3-Embedding-4B | Passkey | 100 | 98 | 98 | 94 | 100 | 96 | 90 | 96 |
 | Qwen3-Embedding-4B | Needle | 84 | 76 | 58 | 60 | 86 | 82 | 74 | 82 |
 
@@ -375,7 +378,7 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | M-A | 62.13 [54.18, 69.72] | 0.8456 | = M-A-interp-C3-long-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
 | M-A0 | 62.35 [54.21, 70.02] | 0.8109 | = M-A0-interp-lumi-emb-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
 | lumi-emb | 62.41 [54.27, 70.14] | 0.9779 | = M-C (M-C-base0.75) |
-| lumi-emb-long | 62.32 [54.30, 69.91] | 0.9756 | = C3-long |
+| lumi-emb-long | 62.13 [54.18, 69.72] | 0.8456 | = M-A |
 
 #### Grade do merge M-C (dev)
 
@@ -510,7 +513,7 @@ Cada ablação treina o modelo de novo com uma única peça trocada e compara as
 ## Limitações
 
 - **Clusterização e STS:** é onde está a maior distância para o Qwen3-Embedding-4B, que fica cerca de 3 pontos acima na média do MTEB-BR; a clusterização responde pela maior parte dessa diferença. A mistura de treino tem quase só pares de busca e de frases semelhantes, sem dados que ensinem "mesmo tema", e o treino quase não moveu a clusterização.
-- **Acima de 8k tokens:** o estágio longo treinou até 8k, e o ganho não se estende além disso. No Needle do LongEmbed, o acerto cai para perto de zero em 16k. Documentos maiores devem ser divididos em trechos de até 8k. No LongEmbed, que é em inglês e vai até 32k, o lumi-emb-long fica em 57,54, contra 80,12 do Qwen3-Embedding-4B. No MLDR-pt em 8k, fica em 75,68, contra 80,23.
+- **Acima de 8k tokens:** o estágio longo treinou até 8k, e o ganho não se estende além disso. No Needle do LongEmbed, o acerto cai para perto de zero em 16k. Documentos maiores devem ser divididos em trechos de até 8k. No LongEmbed, que é em inglês e vai até 32k, o lumi-emb-long fica em 61,23, contra 80,12 do Qwen3-Embedding-4B. No MLDR-pt em 8k, fica em 76,00, contra 80,23.
 - **Arquitetura:** o embedder híbrido Mamba-Transformer não tem validação prévia na literatura. O trilho bidirecional (Ba e Bf) foi testado e não superou o causal.
 - **Inglês:** o lumi-emb fica em 63,30 no MTEB (eng, v2), com 41 tarefas; o lumi-emb-long e os baselines ainda não foram medidos nele com o nosso protocolo.
 - **Dependência do teacher:** os negativos e o filtro dos sintéticos vêm do Qwen3-Embedding-4B.

@@ -4,7 +4,7 @@ Gerado por `lumi_embed report` a partir de `results/embed/`. Notas × 100. Célu
 
 O **lumi-emb** é o checkpoint `M-C` (M-C-base0.75), escolhido no dev pela regra: merge se dev(merge) >= dev(melhor individual); senão o melhor individual (dev mean nDCG@10, desempate Borda). Benchmarks não entram na escolha.
 
-O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pela regra: o merge, se a nota média no dev (nDCG@10) supera a do melhor individual; no empate, decide o Borda (empate também no Borda: o merge); senão, o melhor individual. Benchmarks não entram na escolha. A melhor versão do merge M-L (M-L-slerp-C3-long-lumi-emb-t0.25) não o superou.
+O **lumi-emb-long** é o checkpoint `M-A`, promovido pela regra: interpolação do C3-long com o AnInter, aprovada no critério do AnInter contra o C3-long (DECISIONS.md)
 
 ## Tabela 12 — Visão geral
 
@@ -38,7 +38,7 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | M-A | 62.13 [54.18, 69.72] | 78.27 | 56.66 | 77.09 | 84.31 | — | — | 61.23 |
 | M-A0 | 62.35 [54.21, 70.02] | 79.14 | 55.84 | 77.66 | 85.07 | — | — | 53.48 |
 | lumi-emb | 62.41 [54.27, 70.14] | 79.49 | 55.40 | 77.84 | 85.35 | — | 63.30 | 47.50 |
-| lumi-emb-long | 62.32 [54.30, 69.91] | 78.55 | 56.32 | 77.75 | 84.68 | — | — | 57.54 |
+| lumi-emb-long | 62.13 [54.18, 69.72] | 78.27 | 56.66 | 77.09 | 84.31 | — | — | 61.23 |
 | Qwen3-Embedding-4B | 65.53 [57.33, 73.25] | 83.94 | 58.24 | 77.14 | 84.56 | — | — | 80.12 |
 | Qwen3-Embedding-8B | 67.35 [59.41, 74.86] | 84.66 | 62.61 | 78.85 | 85.99 | — | — | — |
 | Qwen3-Embedding-0.6B | 61.67 [53.93, 69.10] | 79.72 | 52.41 | 74.53 | 83.82 | — | — | — |
@@ -76,7 +76,7 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | M-A | 67.73 | 30.11 | 83.98 | 72.93 | 53.51 | 61.72 | 57.12 |
 | M-A0 | 67.44 | 29.96 | 84.81 | 74.25 | 53.48 | 61.90 | 57.49 |
 | lumi-emb | 67.34 | 29.63 | 85.03 | 74.78 | 52.90 | 62.18 | 58.36 |
-| lumi-emb-long | 67.73 | 29.99 | 84.00 | 73.13 | 53.00 | 62.45 | 58.07 |
+| lumi-emb-long | 67.73 | 30.11 | 83.98 | 72.93 | 53.51 | 61.72 | 57.12 |
 | Qwen3-Embedding-4B | 63.71 | 36.46 | 87.16 | 80.64 | 64.93 | 62.29 | 58.21 |
 | Qwen3-Embedding-8B | 67.13 | 38.96 | 88.24 | 81.24 | 65.27 | 64.81 | 60.07 |
 | Qwen3-Embedding-0.6B | 62.66 | 32.56 | 81.38 | 76.22 | 59.64 | 58.22 | 55.39 |
@@ -86,28 +86,28 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 
 | Tarefa | R0 | C1 | C2 | C2-real | C2-syn | lumi-emb | lumi-emb-long | Qwen3-Embedding-4B |
 |---|---|---|---|---|---|---|---|---|
-| HateBR | 66.57 | 84.79 | 84.82 | 84.64 | 85.24 | 85.26 | 85.56 | 82.81 |
-| ToxSynPT | 80.23 | 90.09 | 89.84 | 90.07 | 89.95 | 90.16 | 90.37 | 85.18 |
-| FactckBrClassification | 49.15 | 54.09 | 53.13 | 54.17 | 53.32 | 54.56 | 54.48 | 53.75 |
-| PortuLexRRIP | 43.44 | 38.55 | 38.76 | 39.15 | 37.89 | 39.38 | 40.53 | 33.09 |
-| BrighterEmotionMultilabelClassification | 21.39 | 29.57 | 29.62 | 29.51 | 29.92 | 29.63 | 29.99 | 36.46 |
-| AssinRTE | 52.40 | 81.00 | 82.12 | 81.47 | 82.06 | 83.34 | 81.65 | 86.03 |
-| InferBR | 39.81 | 86.50 | 87.00 | 86.46 | 86.32 | 86.73 | 86.35 | 88.29 |
-| AssinSTS | 45.40 | 68.27 | 70.75 | 69.02 | 70.03 | 72.67 | 70.38 | 79.77 |
-| Assin2STS | 43.59 | 75.51 | 76.57 | 76.14 | 75.62 | 76.89 | 75.89 | 81.52 |
-| WikipediaPTCategoriesClusteringP2P | 49.58 | 60.89 | 61.86 | 62.36 | 58.19 | 59.24 | 60.81 | 76.21 |
-| MedPTClustering | 55.35 | 68.15 | 66.38 | 66.88 | 65.36 | 65.15 | 64.78 | 81.50 |
-| JurisTCUClusteringP2P | 11.69 | 31.81 | 32.03 | 30.47 | 29.96 | 32.21 | 32.63 | 28.27 |
-| SciELOClusteringP2P | 38.76 | 60.82 | 59.39 | 62.45 | 55.53 | 62.52 | 61.47 | 74.08 |
-| StackoverflowPtClustering | 31.49 | 42.24 | 44.61 | 44.35 | 42.57 | 45.37 | 45.31 | 64.58 |
-| Quati | 0.00 | 60.06 | 60.67 | 59.40 | 60.71 | 61.14 | 61.52 | 60.76 |
-| JurisTCU | 0.78 | 60.90 | 61.08 | 59.83 | 60.62 | 60.91 | 59.62 | 61.36 |
-| BRTaxQAR | 1.37 | 21.25 | 21.07 | 20.15 | 20.34 | 21.18 | 22.38 | 28.86 |
-| FaQuADIR | 3.41 | 81.31 | 82.35 | 80.07 | 83.17 | 81.43 | 82.74 | 80.70 |
-| MedPTRetrieval | 2.13 | 78.88 | 77.62 | 79.33 | 76.77 | 79.40 | 80.39 | 77.62 |
-| FaqBacenRetrieval | 0.95 | 68.08 | 68.22 | 67.76 | 66.72 | 69.03 | 68.03 | 64.42 |
-| QuatiReranking | 19.65 | 60.55 | 60.14 | 60.16 | 59.48 | 60.96 | 60.77 | 60.57 |
-| JurisTCUReranking | 17.23 | 55.78 | 55.28 | 54.43 | 55.28 | 55.77 | 55.37 | 55.85 |
+| HateBR | 66.57 | 84.79 | 84.82 | 84.64 | 85.24 | 85.26 | 85.49 | 82.81 |
+| ToxSynPT | 80.23 | 90.09 | 89.84 | 90.07 | 89.95 | 90.16 | 90.42 | 85.18 |
+| FactckBrClassification | 49.15 | 54.09 | 53.13 | 54.17 | 53.32 | 54.56 | 54.21 | 53.75 |
+| PortuLexRRIP | 43.44 | 38.55 | 38.76 | 39.15 | 37.89 | 39.38 | 40.80 | 33.09 |
+| BrighterEmotionMultilabelClassification | 21.39 | 29.57 | 29.62 | 29.51 | 29.92 | 29.63 | 30.11 | 36.46 |
+| AssinRTE | 52.40 | 81.00 | 82.12 | 81.47 | 82.06 | 83.34 | 81.58 | 86.03 |
+| InferBR | 39.81 | 86.50 | 87.00 | 86.46 | 86.32 | 86.73 | 86.38 | 88.29 |
+| AssinSTS | 45.40 | 68.27 | 70.75 | 69.02 | 70.03 | 72.67 | 70.17 | 79.77 |
+| Assin2STS | 43.59 | 75.51 | 76.57 | 76.14 | 75.62 | 76.89 | 75.69 | 81.52 |
+| WikipediaPTCategoriesClusteringP2P | 49.58 | 60.89 | 61.86 | 62.36 | 58.19 | 59.24 | 60.90 | 76.21 |
+| MedPTClustering | 55.35 | 68.15 | 66.38 | 66.88 | 65.36 | 65.15 | 64.38 | 81.50 |
+| JurisTCUClusteringP2P | 11.69 | 31.81 | 32.03 | 30.47 | 29.96 | 32.21 | 31.94 | 28.27 |
+| SciELOClusteringP2P | 38.76 | 60.82 | 59.39 | 62.45 | 55.53 | 62.52 | 63.61 | 74.08 |
+| StackoverflowPtClustering | 31.49 | 42.24 | 44.61 | 44.35 | 42.57 | 45.37 | 46.69 | 64.58 |
+| Quati | 0.00 | 60.06 | 60.67 | 59.40 | 60.71 | 61.14 | 60.81 | 60.76 |
+| JurisTCU | 0.78 | 60.90 | 61.08 | 59.83 | 60.62 | 60.91 | 58.42 | 61.36 |
+| BRTaxQAR | 1.37 | 21.25 | 21.07 | 20.15 | 20.34 | 21.18 | 22.33 | 28.86 |
+| FaQuADIR | 3.41 | 81.31 | 82.35 | 80.07 | 83.17 | 81.43 | 82.05 | 80.70 |
+| MedPTRetrieval | 2.13 | 78.88 | 77.62 | 79.33 | 76.77 | 79.40 | 79.53 | 77.62 |
+| FaqBacenRetrieval | 0.95 | 68.08 | 68.22 | 67.76 | 66.72 | 69.03 | 67.19 | 64.42 |
+| QuatiReranking | 19.65 | 60.55 | 60.14 | 60.16 | 59.48 | 60.96 | 60.16 | 60.57 |
+| JurisTCUReranking | 17.23 | 55.78 | 55.28 | 54.43 | 55.28 | 55.77 | 54.07 | 55.85 |
 
 ## Variação entre sementes (C2)
 
@@ -132,7 +132,7 @@ Mesma receita e mesmos dados; muda só a semente. Diferenças entre checkpoints 
 
 | Modelo | Relação | MTEB-BR Mean22 | MTEB-PT (STS/Cls/Ret/Rer) | MMTEB | LongEmbed |
 |---|---|---|---|---|---|
-| lumi-emb-long (este trabalho) | Modelo publicado (até 8k tokens) | 62.32 | 78.5 / 56.3 / 77.7 / 84.7 | — | 57.54 |
+| lumi-emb-long (este trabalho) | Modelo publicado (até 8k tokens) | 62.13 | 78.3 / 56.7 / 77.1 / 84.3 | — | 61.23 |
 | lumi-emb (este trabalho) | Versão curta (até 512 tokens) | 62.41 | 79.5 / 55.4 / 77.8 / 85.4 | — | 47.50 |
 | R0 (este trabalho) | Ponto de partida | 30.65 | 42.7 / 43.6 / 0.2 / 52.0 | — | — |
 | Qwen3-Embedding-4B | Mesmo porte, Transformer, líder aberto em PT | 65.53 (medido) | 83.9 / 58.2 / 77.1 / 84.6 (medido) | a medir | 80.12 (medido) |
@@ -149,11 +149,11 @@ Valores com referência entre colchetes vêm da literatura (ver o plano); "(medi
 
 | Comparação | Δ Mean22 [IC 95%] | p | Vitórias (tarefas) |
 |---|---|---|---|
-| lumi-emb-long − Qwen3-Embedding-4B | -3.21 [-6.35, -0.27] | 0.031 | 10/22 |
-| lumi-emb-long − Qwen3-Embedding-8B | -5.03 [-7.61, -2.58] | < 0.001 | 3/22 |
-| lumi-emb-long − Qwen3-Embedding-0.6B | +0.65 [-1.97, +3.13] | 0.600 | 13/22 |
-| lumi-emb-long − multilingual-e5-large-instruct | -1.33 [-3.86, +1.10] | 0.297 | 10/22 |
-| lumi-emb-long − lumi-emb | -0.09 [-0.50, +0.32] | 0.705 | 10/22 |
+| lumi-emb-long − Qwen3-Embedding-4B | -3.40 [-6.35, -0.61] | 0.017 | 9/22 |
+| lumi-emb-long − Qwen3-Embedding-8B | -5.22 [-7.57, -2.90] | < 0.001 | 3/22 |
+| lumi-emb-long − Qwen3-Embedding-0.6B | +0.46 [-1.99, +2.78] | 0.689 | 13/22 |
+| lumi-emb-long − multilingual-e5-large-instruct | -1.52 [-3.97, +0.87] | 0.218 | 10/22 |
+| lumi-emb-long − lumi-emb | -0.27 [-0.79, +0.23] | 0.305 | 10/22 |
 | lumi-emb − Qwen3-Embedding-4B | -3.13 [-6.21, -0.29] | 0.030 | 10/22 |
 | lumi-emb − Qwen3-Embedding-8B | -4.95 [-7.57, -2.53] | < 0.001 | 3/22 |
 | lumi-emb − Qwen3-Embedding-0.6B | +0.74 [-1.92, +3.14] | 0.560 | 14/22 |
@@ -173,7 +173,7 @@ Valores com referência entre colchetes vêm da literatura (ver o plano); "(medi
 | M-A | 64.39 | 76.00 |
 | M-A0 | 62.74 | 62.74 |
 | M-L | 63.99 | 73.94 |
-| lumi-emb-long | 64.78 | 75.68 |
+| lumi-emb-long | 64.39 | 76.00 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
 
 MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). No MTEB-PT ele é avaliado com 512 tokens, como todo o protocolo; aqui, também com os documentos em até 8k tokens.
@@ -200,8 +200,8 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | M-A0 | Needle | 86 | 86 | 84 | 90 | 68 | 34 | 0 | 4 |
 | M-L | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 92 | 50 |
 | M-L | Needle | 86 | 86 | 86 | 90 | 78 | 40 | 2 | 4 |
-| lumi-emb-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
-| lumi-emb-long | Needle | 88 | 86 | 88 | 90 | 82 | 48 | 2 | 4 |
+| lumi-emb-long | Passkey | 98 | 96 | 100 | 100 | 100 | 100 | 100 | 48 |
+| lumi-emb-long | Needle | 92 | 94 | 88 | 90 | 90 | 72 | 8 | 4 |
 | Qwen3-Embedding-4B | Passkey | 100 | 98 | 98 | 94 | 100 | 96 | 90 | 96 |
 | Qwen3-Embedding-4B | Needle | 84 | 76 | 58 | 60 | 86 | 82 | 74 | 82 |
 
@@ -286,13 +286,13 @@ A auditoria posterior (`results/embed/contamination/audit.md`) achou textos de t
 
 | Modelo | Mean22 | Mean18 (sem as 4) | lumi-emb-long − modelo (22) | lumi-emb-long − modelo (18) | p (18) |
 |---|---|---|---|---|---|
-| lumi-emb-long | 62.32 | 63.53 | — | — | — |
-| lumi-emb | 62.41 | 63.79 | -0.09 | -0.26 [-0.71, +0.20] | 0.283 |
-| C2 | 61.97 | 63.28 | +0.35 | +0.25 [-0.29, +0.81] | 0.366 |
-| Qwen3-Embedding-4B | 65.53 | 67.27 | -3.21 | -3.73 [-7.46, -0.20] | 0.039 |
-| Qwen3-Embedding-8B | 67.35 | 68.85 | -5.03 | -5.32 [-8.33, -2.45] | < 0.001 |
-| Qwen3-Embedding-0.6B | 61.67 | 63.15 | +0.65 | +0.38 [-2.73, +3.35] | 0.787 |
-| multilingual-e5-large-instruct | 63.65 | 65.89 | -1.33 | -2.36 [-5.20, +0.54] | 0.110 |
+| lumi-emb-long | 62.13 | 63.42 | — | — | — |
+| lumi-emb | 62.41 | 63.79 | -0.27 | -0.37 [-0.97, +0.23] | 0.235 |
+| C2 | 61.97 | 63.28 | +0.17 | +0.14 [-0.60, +0.94] | 0.725 |
+| Qwen3-Embedding-4B | 65.53 | 67.27 | -3.40 | -3.85 [-7.39, -0.43] | 0.027 |
+| Qwen3-Embedding-8B | 67.35 | 68.85 | -5.22 | -5.43 [-8.22, -2.71] | < 0.001 |
+| Qwen3-Embedding-0.6B | 61.67 | 63.15 | +0.46 | +0.27 [-2.66, +3.09] | 0.829 |
+| multilingual-e5-large-instruct | 63.65 | 65.89 | -1.52 | -2.47 [-5.25, +0.37] | 0.091 |
 
 ## Tabela 15 — Ablações (MTEB-BR)
 
@@ -355,7 +355,7 @@ No A2, os conjuntos do S2 não têm o mesmo tamanho: S2-real e S2-syn ficaram me
 | M-A | 0.8456 | — | — | = M-A-interp-C3-long-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
 | M-A0 | 0.8109 | — | — | = M-A0-interp-lumi-emb-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
 | lumi-emb | 0.9779 | — | — | = M-C (M-C-base0.75) |
-| lumi-emb-long | 0.9756 | 755 | 850.4 | = C3-long |
+| lumi-emb-long | 0.8456 | — | — | = M-A |
 
 ## Grade do merge M-C (dev)
 

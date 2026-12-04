@@ -1017,7 +1017,7 @@ def highlights(S: dict, measured: list[str], made: set[str], img) -> str:
     if ref != "lumi-emb" and _complete(S.get("lumi-emb", {})):
         r = _paired(s, S["lumi-emb"])
         if r["p"] >= 0.05:
-            notes.append(f"- **O contexto longo não custou nada nos textos curtos:** {ref} − lumi-emb = "
+            notes.append(f"- **Textos curtos quase iguais à versão curta:** {ref} − lumi-emb = "
                          f"{100 * r['delta']:+.2f} no MTEB-BR (p = {_p(r)}).")
         else:
             notes.append(f"- Textos curtos: {ref} − lumi-emb = {_delta(r)} no MTEB-BR (p = {_p(r)}).")
