@@ -477,3 +477,39 @@ def test_long_suite_cache_name_and_mldr_table(tmp_path, monkeypatch):
     assert rows["lumi-emb"][1:] == ["30.00", "20.00"]
     assert rows["Qwen3-Embedding-4B"][1:] == ["40.00", "60.00"]
     assert rows["M-L"][2] == "45.00" and "C3-long" not in rows
+
+
+def test_interpolation_section_gates_only_the_merge_with_the_best_needle_dev(tmp_path, monkeypatch):
+    # Interpolação com o AnInter: a versão de cada merge sai do merge_report.json; só a elegível de maior média na
+    # agulha passa pelo critério contra o C3-long. O outro merge entra só na tabela.
+    monkeypatch.setenv("LUMI_WORKDIR", str(tmp_path))
+    monkeypatch.setattr(rep, "REPO_ROOT", tmp_path)
+    (tmp_path / "docs" / "huggingface").mkdir(parents=True)
+    (tmp_path / "docs" / "huggingface" / "README.md").write_text("<!-- RESULTS:START -->\n<!-- RESULTS:END -->\n")
+    suites = tmp_path / "results/embed/suites"
+    suites.mkdir(parents=True)
+    (suites / "longembed.json").write_text(json.dumps(["LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"]))
+
+    def write_merge(m, base, needle, eligible=True):
+        v = f"{m}-interp-{base}-C4-anint-b-t0.25"
+        dev = {x: {"mean_ndcg@10": n, "tasks": {"needle_2k": {"ndcg@10": n}, "hard_wiki": {"ndcg@10": 0.95}}}
+               for x, n in ((base, 0.5), (v, needle))}
+        d = tmp_path / "checkpoints" / m
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "merge_report.json").write_text(json.dumps({"selected": v, "eligible": eligible, "dev": dev}))
+
+    write_merge("M-A", "C3-long", 0.74)
+    write_merge("M-A0", "lumi-emb", 0.67)
+    cache = tmp_path / "results" / "embed" / "mteb"
+    for m, le, ml in (("C3-long", 0.57, 0.7568), ("M-A", 0.62, 0.77), ("M-A0", 0.70, 0.79)):
+        for i, t in enumerate(rep.MTEB_BR_TASKS):
+            _write_result(cache, f"lumi-embed/{m}", t, 0.62 + 0.001 * i)
+        for t in ("LEMBNeedleRetrieval", "LEMBPasskeyRetrieval"):
+            _write_result(cache, f"lumi-embed/{m}", t, le)
+        _write_result(cache, f"lumi-embed/{m}-{rep.LONG_TAG}", "MultiLongDocRetrieval", ml)
+    sec = rep.build_report({}).split("## Interpolação com o AnInter")[1].split("\n## ")[0]
+    assert "| M-A | `C3-long-C4-anint-b-t0.25` | 0.7400 | 0.9500 | escolhida |" in sec
+    assert "| M-A0 | 70.00 | 79.00 |" in sec and "Maior média na agulha: **M-A**" in sec
+    assert "**Aprovado:** o M-A pode substituir o C3-long" in sec
+    write_merge("M-A", "C3-long", 0.74, eligible=False)     # sem versão elegível, o M-A não pode ser o escolhido
+    assert rep.interp_choice()[0] == "M-A0"

@@ -32,7 +32,7 @@ log = logging.getLogger("lumi_embed.report")
 CHECKPOINTS = ["R0", "R0e", "R1", "C1", "C2", "C2-s2", "C2-s3", "C2-real", "C2-syn", "C2-nohn", "C2-naivehn",
                "C2-ib", "C2-direct", "C3-long", "C4-anint-a", "C4-anint-b", "C4-anint-bq", "C4-ctrl-a", "C4-ctrl-b",
                "C3-long@mean", "C3-long@chunk", "C3-long@chunk2048", "C3-long@multi_eos", "C3-long@multi_eos2048",
-               "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "lumi-emb", "lumi-emb-long"]
+               "B2a", "B2f", "M-C", "M-B", "M-L", "M-L2", "M-A", "M-A0", "lumi-emb", "lumi-emb-long"]
 RELEASES = ["lumi-emb", "lumi-emb-long"]  # cópias de um checkpoint escolhido (choice.json)
 LONG_TAG = "L8192"                         # sufixo do cache do MLDR-pt em 8k (eval.yaml, mldr_pt_long)
 LONG_MAX = 8192                            # maior comprimento do currículo do estágio longo (train/_long.yaml)
@@ -279,6 +279,29 @@ def pooling_choice() -> tuple[str | None, list[list], bool]:
     return (best[0] if best else None), rows, complete
 
 
+# Interpolação com o AnInter (DECISIONS.md): a versão de cada merge sai do dev (merge_report.json, pick_guarded).
+# Só o merge de maior média na agulha passa pelo critério do AnInter contra o C3-long; o outro é informativo.
+INTERP = ["M-A", "M-A0"]
+
+
+def interp_choice() -> tuple[str | None, list[list]]:
+    """(merge que pode virar o lumi-emb-long ou None, linhas da tabela do dev)."""
+    rows, needle = [], {}
+    for m in INTERP:
+        rep = _json(ckpt_dir(m) / "merge_report.json")
+        for v, d in (rep.get("dev") or {}).items():
+            nm, hm = (_avg([x["ndcg@10"] for k, x in d["tasks"].items() if k.startswith(p)]) for p in ("needle_", "hard_"))
+            chosen = v == rep["selected"] and rep.get("eligible")
+            if chosen:
+                needle[m] = nm
+            rows.append([m, f"`{v.removeprefix(m + '-interp-')}`", f"{nm:.4f}", f"{hm:.4f}", "escolhida" if chosen else ""])
+    return (max(needle, key=needle.get) if needle else None), rows
+
+
+def _avg(x: list[float]) -> float:
+    return sum(x) / len(x)
+
+
 def anint_choice(ids: list[str] = ANINT) -> tuple[str | None, dict[str, float]]:
     """Etapa com a maior média no dev (o modelo exportado já é o do melhor passo); no empate, a anterior.
     Devolve também as médias, para o relatório. Vale para o AnInter e para o controle."""
@@ -354,7 +377,7 @@ def main_ref(S: dict) -> str:
 def long_values(S: dict, baselines: list[str]) -> dict[str, tuple]:
     """{checkpoint ou hf_id: (MLDR-pt em 512, MLDR-pt em 8k)} para quem tem o resultado em 8k."""
     out = {}
-    for c in ["lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, "M-L", "lumi-emb-long"] + list(baselines):
+    for c in ["lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, *INTERP, "M-L", "lumi-emb-long"] + list(baselines):
         long = load_scores(results_dir("mteb"), f"{cache_model(c)}-{LONG_TAG}", PT).get("MultiLongDocRetrieval")
         if long is not None:
             out[c] = (S.get(c, {}).get("MultiLongDocRetrieval"), long)
@@ -527,8 +550,8 @@ def build_report(ecfg: dict) -> str:
         return _mean(SX[k].get(c, {}), lists.get(k))
     rel = release_info()
     measured = [b for b in baselines if _complete(S[b])]
-    # variantes de pooling só vão aos benchmarks se passarem no dev; sem notas, não viram linha vazia
-    shown = [c for c in CHECKPOINTS if c not in POOLING or S[c]]
+    # variantes de pooling e interpolações só vão aos benchmarks se passarem no dev; sem notas, não viram linha vazia
+    shown = [c for c in CHECKPOINTS if c not in POOLING + INTERP or S[c]]
     tables = results_dir("tables")
     md = ["# Lumi-Embed — resultados\n",
           "Gerado por `lumi_embed report` a partir de `results/embed/`. Notas × 100. Células \"—\" = sem "
@@ -632,7 +655,7 @@ def build_report(ecfg: dict) -> str:
         md += ["## MLDR-pt com documentos de até 8k tokens\n", _table(MLDR_HEAD, rml), "", MLDR_NOTE, ""]
 
     # LongEmbed por comprimento
-    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, "M-L",
+    lemb_models = [(c, cache_model(c)) for c in ("lumi-emb", "C3-long", *ANINT, *CONTROL, *POOLING, *INTERP, "M-L",
                                                  "lumi-emb-long")] + [(BASELINE_NAMES[b], b) for b in baselines]
     hl, rl = lemb_length_rows(lemb_models)
     if rl:
@@ -688,6 +711,33 @@ def build_report(ecfg: dict) -> str:
             md += ["Nenhuma variante supera o EOS no dev de agulha sem perder no dev curto: o pooling continua "
                    "o EOS.", ""]
 
+    # Interpolação com o AnInter: versão escolhida no dev e o mesmo critério do AnInter contra o C3-long
+    ichoice, irows = interp_choice()
+    if irows:
+        hi = ["Merge", "Versão", "agulha (média)", "dev difícil (média)", ""]
+        _write_csv(tables / "interp_dev.csv", hi, irows)
+        md += ["## Interpolação com o AnInter (M-A e M-A0, sem treino)\n",
+               "M-A: C3-long com o C4-anint-b; M-A0: lumi-emb com o C4-anint-b. t é quanto do C4-anint-b entra. A regra "
+               "de escolha foi fixada antes de rodar (DECISIONS.md).\n", _table(hi, irows), ""]
+        lv = long_values(S, baselines)
+        hb = ["Modelo", "LongEmbed", "MLDR-pt, 8k tokens", "MTEB-BR Mean22"]
+        rb = [[c, _pct(xmean(c, "longembed")), _pct(lv.get(c, (None, None))[1]), _pct(_mean(S.get(c, {}), MTEB_BR_TASKS))]
+              for c in ("lumi-emb", GATE_REF, *INTERP, "C4-anint-b")]
+        _write_csv(tables / "interp_bench.csv", hb, rb)
+        md += [_table(hb, rb), ""]
+        if ichoice:
+            hg = ["Critério", ichoice, GATE_REF, "Exigência", "Passa"]
+            rg, verdict = release_gate(S, lv, xmean, ichoice)
+            _write_csv(tables / "interp_gate.csv", hg, rg)
+            md += [f"Maior média na agulha: **{ichoice}**. Critério para virar o lumi-emb-long (o mesmo do AnInter):\n",
+                   _table(hg, rg), "",
+                   {None: "Faltam resultados para decidir.",
+                    True: f"**Aprovado:** o {ichoice} pode substituir o {GATE_REF} como lumi-emb-long.",
+                    False: f"**Reprovado:** o lumi-emb-long continua o {GATE_REF}; o {ichoice} fica como "
+                           "ablação."}[verdict], ""]
+        else:
+            md += ["Nenhuma versão ficou dentro do limite no dev difícil.", ""]
+
     # Sensibilidade à contaminação (auditoria posterior)
     hc, rc, flagged = contamination_rows(S, measured)
     if rc:
@@ -724,7 +774,7 @@ def build_report(ecfg: dict) -> str:
         if relc:
             note = f"= {release_label(relc, code=False)}"
         elif js.get("selected"):
-            note = f"= {js['selected']}"
+            note = f"= {js['selected']}" + ("; dev difícil + agulha (outra escala)" if c in INTERP else "")
         elif c in ANINT or c in CONTROL:  # outro dev: a nota não se compara com a dos demais checkpoints
             note = "dev curto + agulha (outra escala)"
         rdev.append([c, f"{(js.get('dev') or {}).get('mean_ndcg@10', float('nan')):.4f}",

@@ -35,6 +35,8 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | M-B | — | — | — | — | — | — | — | — |
 | M-L | 62.48 [54.40, 70.10] | 78.80 | 56.21 | 77.87 | 84.91 | — | — | 56.06 |
 | M-L2 | — | — | — | — | — | — | — | — |
+| M-A | 62.13 [54.18, 69.72] | 78.27 | 56.66 | 77.09 | 84.31 | — | — | 61.23 |
+| M-A0 | 62.35 [54.21, 70.02] | 79.14 | 55.84 | 77.66 | 85.07 | — | — | 53.48 |
 | lumi-emb | 62.41 [54.27, 70.14] | 79.49 | 55.40 | 77.84 | 85.35 | — | 63.30 | 47.50 |
 | lumi-emb-long | 62.32 [54.30, 69.91] | 78.55 | 56.32 | 77.75 | 84.68 | — | — | 57.54 |
 | Qwen3-Embedding-4B | 65.53 [57.33, 73.25] | 83.94 | 58.24 | 77.14 | 84.56 | — | — | 80.12 |
@@ -71,6 +73,8 @@ O **lumi-emb-long** é o checkpoint `C3-long`, escolhido no dev curto + longo pe
 | M-B | — | — | — | — | — | — | — |
 | M-L | 67.73 | 29.92 | 84.22 | 73.49 | 53.31 | 62.56 | 58.17 |
 | M-L2 | — | — | — | — | — | — | — |
+| M-A | 67.73 | 30.11 | 83.98 | 72.93 | 53.51 | 61.72 | 57.12 |
+| M-A0 | 67.44 | 29.96 | 84.81 | 74.25 | 53.48 | 61.90 | 57.49 |
 | lumi-emb | 67.34 | 29.63 | 85.03 | 74.78 | 52.90 | 62.18 | 58.36 |
 | lumi-emb-long | 67.73 | 29.99 | 84.00 | 73.13 | 53.00 | 62.45 | 58.07 |
 | Qwen3-Embedding-4B | 63.71 | 36.46 | 87.16 | 80.64 | 64.93 | 62.29 | 58.21 |
@@ -166,6 +170,8 @@ Valores com referência entre colchetes vêm da literatura (ver o plano); "(medi
 | C4-anint-b | 60.59 | 76.03 |
 | C4-ctrl-a | 63.34 | 74.24 |
 | C4-ctrl-b | 63.27 | 74.24 |
+| M-A | 64.39 | 76.00 |
+| M-A0 | 62.74 | 62.74 |
 | M-L | 63.99 | 73.94 |
 | lumi-emb-long | 64.78 | 75.68 |
 | Qwen3-Embedding-4B | 66.92 | 80.23 |
@@ -188,6 +194,10 @@ MultiLongDocRetrieval em português (documentos longos da Wikipédia e do mC4). 
 | C4-ctrl-a | Needle | 86 | 86 | 86 | 90 | 86 | 58 | 2 | 4 |
 | C4-ctrl-b | Passkey | 96 | 96 | 100 | 100 | 100 | 100 | 98 | 50 |
 | C4-ctrl-b | Needle | 86 | 88 | 86 | 90 | 86 | 58 | 2 | 6 |
+| M-A | Passkey | 98 | 96 | 100 | 100 | 100 | 100 | 100 | 48 |
+| M-A | Needle | 92 | 94 | 88 | 90 | 90 | 72 | 8 | 4 |
+| M-A0 | Passkey | 98 | 98 | 100 | 100 | 100 | 100 | 88 | 44 |
+| M-A0 | Needle | 86 | 86 | 84 | 90 | 68 | 34 | 0 | 4 |
 | M-L | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 92 | 50 |
 | M-L | Needle | 86 | 86 | 86 | 90 | 78 | 40 | 2 | 4 |
 | lumi-emb-long | Passkey | 90 | 96 | 100 | 100 | 100 | 100 | 96 | 48 |
@@ -233,6 +243,42 @@ Pesos do C3-long; só muda como o embedding sai do modelo, na inferência. `chun
 | `C3-long@multi_eos2048` | 0.9764 | 0.7021 | 0.4808 | 0.3375 | 0.5068 | não |
 
 Nenhuma variante supera o EOS no dev de agulha sem perder no dev curto: o pooling continua o EOS.
+
+## Interpolação com o AnInter (M-A e M-A0, sem treino)
+
+M-A: C3-long com o C4-anint-b; M-A0: lumi-emb com o C4-anint-b. t é quanto do C4-anint-b entra. A regra de escolha foi fixada antes de rodar (DECISIONS.md).
+
+| Merge | Versão | agulha (média) | dev difícil (média) |  |
+|---|---|---|---|---|
+| M-A | `C3-long` | 0.5742 | 0.9547 |  |
+| M-A | `C4-anint-b` | 0.9664 | 0.9163 |  |
+| M-A | `C3-long-C4-anint-b-t0.25` | 0.7388 | 0.9523 | escolhida |
+| M-A | `C3-long-C4-anint-b-t0.5` | 0.8770 | 0.9407 |  |
+| M-A | `C3-long-C4-anint-b-t0.75` | 0.9495 | 0.9288 |  |
+| M-A0 | `C3-long` | 0.5742 | 0.9545 |  |
+| M-A0 | `lumi-emb` | 0.4539 | 0.9528 |  |
+| M-A0 | `C4-anint-b` | 0.9667 | 0.9178 |  |
+| M-A0 | `lumi-emb-C4-anint-b-t0.25` | 0.6662 | 0.9555 | escolhida |
+| M-A0 | `lumi-emb-C4-anint-b-t0.5` | 0.8635 | 0.9447 |  |
+| M-A0 | `lumi-emb-C4-anint-b-t0.75` | 0.9443 | 0.9291 |  |
+
+| Modelo | LongEmbed | MLDR-pt, 8k tokens | MTEB-BR Mean22 |
+|---|---|---|---|
+| lumi-emb | 47.50 | 47.88 | 62.41 |
+| C3-long | 57.54 | 75.68 | 62.32 |
+| M-A | 61.23 | 76.00 | 62.13 |
+| M-A0 | 53.48 | 62.74 | 62.35 |
+| C4-anint-b | 69.09 | 76.03 | 58.89 |
+
+Maior média na agulha: **M-A**. Critério para virar o lumi-emb-long (o mesmo do AnInter):
+
+| Critério | M-A | C3-long | Exigência | Passa |
+|---|---|---|---|---|
+| LongEmbed | 61.23 | 57.54 | maior | sim |
+| MLDR-pt, 8k tokens | 76.00 | 75.68 | maior | sim |
+| MTEB-BR Mean22 | 62.13 | 62.32 | sem perda significativa (Δ -0.19 [-0.48, +0.15], p = 0.240) | sim |
+
+**Aprovado:** o M-A pode substituir o C3-long como lumi-emb-long.
 
 ## Sensibilidade à contaminação
 
@@ -306,6 +352,8 @@ No A2, os conjuntos do S2 não têm o mesmo tamanho: S2-real e S2-syn ficaram me
 | M-C | 0.9779 | — | — | = M-C-base0.75 |
 | M-L | 0.9756 | — | — | = M-L-slerp-C3-long-lumi-emb-t0.25 |
 | M-L2 | 0.9755 | — | — | = M-L2-slerp-lumi-emb-long-C2-nohn-t0.25 |
+| M-A | 0.8456 | — | — | = M-A-interp-C3-long-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
+| M-A0 | 0.8109 | — | — | = M-A0-interp-lumi-emb-C4-anint-b-t0.25; dev difícil + agulha (outra escala) |
 | lumi-emb | 0.9779 | — | — | = M-C (M-C-base0.75) |
 | lumi-emb-long | 0.9756 | 755 | 850.4 | = C3-long |
 
